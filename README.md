@@ -22,10 +22,6 @@ docker compose up -d --build --wait
 
 Compose автоматически подключает `compose.override.yaml`: он берёт тестовые пароли и ключ подписи из `dev/secrets/` и публикует Nginx на `127.0.0.1`. На стенде `compose.stand.yaml` использует файлы из `MARKETPLACE_SECRETS_DIR`.
 
-**Если база уже создана с собственными паролями**, перед запуском укажите прежний каталог секретов. Например, для файлов в `./secrets` добавьте в корневой `.env` строку `MARKETPLACE_SECRETS_DIR=./secrets`. В каталоге должны лежать `postgres_password`, `marketplace_app_password` и `marketplace_jwt_secret`. Если установка старше функции регистрации и третьего файла ещё нет, скопируйте для локальной разработки `dev/secrets/marketplace_jwt_secret` в этот каталог. PostgreSQL сохраняет пароли ролей в томе при первой инициализации.
-
-Файлы портфолио сохраняются в `./data/portfolio`. Для записи в этот каталог на Linux дайте доступ пользователю Spring командой `sudo install -d -o 10001 -g 10001 -m 0750 ./data/portfolio`.
-
 Docker собирает React и Spring из текущего кода. Nginx отдаёт страницу и проксирует запросы к Spring, а PostgreSQL хранит данные в именованном томе. На <http://localhost:8081/> отображается статус сервера, а форма регистрации доступна на <http://localhost:8081/register>. Ответ API проверки состояния можно посмотреть по адресу <http://localhost:8081/api/v1/health>.
 
 Для остановки выполните `docker compose stop`. При следующем запуске пароли и данные базы сохранятся.
