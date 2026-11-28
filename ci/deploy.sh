@@ -44,7 +44,7 @@ if ((run_number < previous_run)); then
 fi
 # Compose mounts the signing key by filename when it creates the candidate.
 docker run --rm -i --network none --mount "type=bind,src=$MARKETPLACE_SECRETS_DIR,dst=/secrets" \
-    --entrypoint sh postgres:17-alpine < "$bundle/ci/init-jwt.sh"
+    --entrypoint sh postgres:17-alpine -s -- --existing-db < "$bundle/ci/init-secrets.sh"
 color=blue
 if [[ $previous_color == blue ]]; then color=green; fi
 service=backend-$color
