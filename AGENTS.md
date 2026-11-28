@@ -13,5 +13,5 @@
 
 - **Сервер.** Сборка с JDK 21 — `mvn -f backend/pom.xml package`. Для интеграционных тестов выполни `mvn -f backend/pom.xml verify` с работающим Docker. Testcontainers поднимет отдельный PostgreSQL.
 - **Клиент.** В каталоге `frontend/` выполни `npm ci`, затем `npm run build`. Поддерживаемые версии Node.js указаны в `frontend/package.json`.
-- **Приложение целиком.** Перед первым запуском подготовь пароли и каталог портфолио по [README](README.md). Из корня выполни `docker compose up -d --build --wait`. При стандартном порте открой `http://localhost:8081/` и проверь ответ `http://localhost:8081/api/v1/health` через Nginx.
+- **Приложение целиком.** Из корня выполни `docker compose up -d --build --wait`. При стандартном порте открой `http://localhost:8081/` и проверь ответ `http://localhost:8081/api/v1/health` через Nginx.
 - **Стенд.** Порядок выкладки и проверки развёртывания описан в [документации стенда](docs/deployment.md).

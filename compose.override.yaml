@@ -1,0 +1,13 @@
+# Local development. The stand explicitly loads compose.stand.yaml.
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:${MARKETPLACE_PORT:-8081}:80"
+
+secrets:
+  postgres_password:
+    file: ${MARKETPLACE_SECRETS_DIR:-./dev/secrets}/postgres_password
+  marketplace_app_password:
+    file: ${MARKETPLACE_SECRETS_DIR:-./dev/secrets}/marketplace_app_password
+  marketplace_jwt_secret:
+    file: ${MARKETPLACE_SECRETS_DIR:-./dev/secrets}/marketplace_jwt_secret
