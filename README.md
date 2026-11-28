@@ -16,12 +16,25 @@
 
 ### Разовая настройка на новом компьютере
 
-Выполните этот блок в PowerShell. Он добавит недостающие секреты в каталог `secrets/`, который исключён из Git. Пароль `postgres` нужен для администрирования, пароль `marketplace_app` — для подключения к базе `marketplace`. Ключ `marketplace_jwt_secret` используется для подписи токенов.
+Выполните этот блок в PowerShell с установленным Python 3. Он добавит недостающие секреты в каталог `secrets/`, который исключён из Git. Пароль `postgres` нужен для администрирования, пароль `marketplace_app` — для подключения к базе `marketplace`. Ключ `marketplace_jwt_secret` используется для подписи токенов.
 
 ```powershell
 New-Item -ItemType Directory -Force secrets | Out-Null
 New-Item -ItemType Directory -Force data/portfolio | Out-Null
-docker run --rm --network none -v "${PWD}/secrets:/secrets" -v "${PWD}/ci/init-secrets.sh:/init-secrets.sh:ro" --entrypoint sh postgres:17-alpine /init-secrets.sh
+foreach ($name in 'postgres_password', 'marketplace_app_password') {
+    $path = Join-Path $PWD "secrets/$name"
+    if (!(Test-Path -LiteralPath $path)) {
+        $password = python -c "import secrets; print(secrets.token_hex(32))"
+        if ($LASTEXITCODE -ne 0) { throw 'Ошибка генерации пароля' }
+        [IO.File]::WriteAllText($path, $password)
+    }
+}
+$keyPath = Join-Path $PWD 'secrets/marketplace_jwt_secret'
+if (!(Test-Path -LiteralPath $keyPath)) {
+    $key = python -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+    if ($LASTEXITCODE -ne 0) { throw 'Ошибка генерации ключа подписи' }
+    [IO.File]::WriteAllText($keyPath, $key)
+}
 ```
 
 ### Запуск всего приложения
