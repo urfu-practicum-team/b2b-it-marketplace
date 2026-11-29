@@ -29,8 +29,11 @@ public class ProfileService {
     private final CustomerProfileRepository customers;
     private final ExecutorProfileRepository executors;
     private final SkillRepository skills;
+    private final PortfolioService portfolio;
 
-    ProfileService(CustomerProfileRepository customers, ExecutorProfileRepository executors, SkillRepository skills) {
+    ProfileService(CustomerProfileRepository customers, ExecutorProfileRepository executors, SkillRepository skills,
+                   PortfolioService portfolio) {
+        this.portfolio = portfolio;
         this.customers = customers;
         this.executors = executors;
         this.skills = skills;
@@ -52,14 +55,14 @@ public class ProfileService {
     }
 
     public ExecutorProfileResponse executor(UUID userId) {
-        return executors.findById(userId).orElseThrow(ProfileNotFound::new).toResponse();
+        return executors.findById(userId).orElseThrow(ProfileNotFound::new).toResponse(portfolio.list(userId));
     }
 
     @Transactional
     public ExecutorProfileResponse updateExecutor(UUID userId, ExecutorProfileUpdate update) {
         var profile = executors.findByUserId(userId).orElseThrow(ProfileNotFound::new);
         profile.update(update);
-        return profile.toResponse();
+        return profile.toResponse(portfolio.list(userId));
     }
 
     public List<SkillResponse> skills(String category) {

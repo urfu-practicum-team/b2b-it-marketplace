@@ -1,0 +1,46 @@
+package ru.urfu.marketplace.files.access.entity;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import ru.urfu.marketplace.files.access.dto.FileMeta;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "files")
+public class StoredFile {
+    @Id private UUID id;
+    private UUID ownerId;
+    private UUID portfolioItemId;
+    private String storageKey;
+    private String originalName;
+    private String contentType;
+    private long sizeBytes;
+    private String sha256;
+    private String purpose;
+    private Instant createdAt;
+
+    protected StoredFile() {}
+
+    public StoredFile(UUID id, UUID ownerId, String storageKey, String originalName, String contentType, long sizeBytes, String sha256) {
+        this.id = id;
+        this.ownerId = ownerId;
+        this.storageKey = storageKey;
+        this.originalName = originalName;
+        this.contentType = contentType;
+        this.sizeBytes = sizeBytes;
+        this.sha256 = sha256;
+        purpose = "PORTFOLIO";
+        createdAt = Instant.now();
+    }
+
+    public FileMeta metadata() { return new FileMeta(id, originalName, contentType, sizeBytes, purpose, createdAt); }
+    public UUID id() { return id; }
+    public UUID ownerId() { return ownerId; }
+    public UUID portfolioItemId() { return portfolioItemId; }
+    public boolean isPortfolio() { return "PORTFOLIO".equals(purpose); }
+    public String storageKey() { return storageKey; }
+    public void attach(UUID itemId) { portfolioItemId = itemId; }
+}

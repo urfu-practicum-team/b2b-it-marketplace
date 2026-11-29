@@ -31,8 +31,12 @@ class ProfileIT {
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
 
+    @org.junit.jupiter.api.io.TempDir
+    static java.nio.file.Path portfolioDirectory;
+
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
+        registry.add("marketplace.portfolio.directory", () -> portfolioDirectory.toString());
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
@@ -134,6 +138,62 @@ class ProfileIT {
                     .andExpect(jsonPath("$.skills[*].skill.id").value(orderedIds))
                     .andExpect(jsonPath("$.topSkills[*].id").value(orderedIds));
         }
+    }
+
+    @Test
+    void publishesAttachmentAndEnforcesOwnership() throws Exception {
+        var owner = register("EXECUTOR");
+        var other = register("EXECUTOR");
+        var customer = register("CUSTOMER");
+        byte[] bytes = {0, 4, -1, 3};
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "отчёт.pdf", "application/pdf", bytes);
+        var upload = body(mvc.perform(multipart("/api/v1/files").file(file).param("purpose", "PORTFOLIO")
+                .header("Authorization", bearer(owner))).andExpect(status().isCreated()));
+        var fileId = upload.get("id").asText();
+        read("/files/" + fileId, customer).andExpect(status().isForbidden());
+        var request = Map.of("title", "Example", "fileIds", List.of(fileId));
+        mvc.perform(post("/api/v1/executors/me/portfolio").header("Authorization", bearer(other))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(request))).andExpect(status().isForbidden());
+        var item = body(mvc.perform(post("/api/v1/executors/me/portfolio").header("Authorization", bearer(owner))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(request))).andExpect(status().isCreated()));
+        String itemPath = "/executors/me/portfolio/" + item.get("id").asText();
+        write(itemPath, other, Map.of("title", "Other")).andExpect(status().isForbidden());
+        read("/executors/" + owner.at("/user/id").asText(), customer)
+                .andExpect(jsonPath("$.portfolio[0].title").value("Example"))
+                .andExpect(jsonPath("$.portfolio[0].files[0].originalName").value("отчёт.pdf"));
+        read("/files/" + fileId, customer).andExpect(status().isOk()).andExpect(content().bytes(bytes));
+        write(itemPath, owner, Map.of("title", "Updated", "fileIds", List.of(fileId))).andExpect(status().isOk());
+        read("/executors/" + owner.at("/user/id").asText() + "/portfolio", customer)
+                .andExpect(jsonPath("$[0].title").value("Updated"));
+        write(itemPath, owner, Map.of("title", "Empty", "fileIds", List.of())).andExpect(status().isBadRequest());
+        write(itemPath, owner, Map.of("title", "Invalid", "projectUrl", "ftp://example.test")).andExpect(status().isBadRequest());
+        var linked = Map.of("title", "Project", "projectUrl", "https://github.com/example/project", "fileIds", List.of());
+        write(itemPath, owner, linked).andExpect(status().isOk()).andExpect(jsonPath("$.files").isEmpty());
+        read("/files/" + fileId, customer).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/executors/me/portfolio").header("Authorization", bearer(owner))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(linked)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.projectUrl").value(linked.get("projectUrl")));
+    }
+
+    @Test
+    void rollsBackAnInterruptedFileWrite() throws Exception {
+        var owner = register("EXECUTOR");
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "failed.txt", "text/plain", new byte[]{1}) {
+            @Override
+            public java.io.InputStream getInputStream() {
+                return new java.io.InputStream() {
+                    @Override
+                    public int read() throws java.io.IOException { throw new java.io.IOException("Interrupted upload"); }
+                };
+            }
+        };
+        var works = java.nio.file.Files.createDirectories(portfolioDirectory.resolve("works"));
+        long before;
+        try (var entries = java.nio.file.Files.list(works)) { before = entries.count(); }
+        mvc.perform(multipart("/api/v1/files").file(file).param("purpose", "PORTFOLIO")
+                .header("Authorization", bearer(owner))).andExpect(status().isInternalServerError());
+        try (var entries = java.nio.file.Files.list(works)) { assertThat(entries.count()).isEqualTo(before); }
+        read("/executors/me", owner).andExpect(jsonPath("$.portfolio").isEmpty());
     }
 
     private JsonNode register(String role) throws Exception {

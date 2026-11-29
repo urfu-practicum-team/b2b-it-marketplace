@@ -439,7 +439,7 @@ paths:
     get:
       tags: [Files]
       summary: Скачать файл
-      description: Доступен владельцу, участникам связанной сделки/спора/чата и администратору.
+      description: Опубликованное вложение портфолио доступно всем вошедшим пользователям, до публикации — владельцу. Для файлов других назначений доступ зависит от участия в связанной сделке/споре/чате или роли администратора.
       parameters:
         - { name: fileId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -1664,11 +1664,19 @@ components:
         university: { type: string, maxLength: 200 }
     PortfolioItemInput:
       type: object
+      description: Для публикации или изменения работы укажите ссылку HTTP(S) на проект, хотя бы один fileId или оба.
+      anyOf:
+        - required: [projectUrl]
+          properties:
+            projectUrl: { type: string, pattern: '^https?://' }
+        - required: [fileIds]
+          properties:
+            fileIds: { minItems: 1, type: array, items: { type: string, format: uuid } }
       required: [title]
       properties:
         title: { type: string, maxLength: 200 }
         description: { type: string }
-        projectUrl: { type: string, format: uri, maxLength: 500 }
+        projectUrl: { type: string, format: uri, maxLength: 500, nullable: true }
         completedYear: { type: integer, minimum: 1990, maximum: 2100 }
         fileIds:
           type: array

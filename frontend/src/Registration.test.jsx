@@ -5,9 +5,17 @@ import App from './App.jsx'
 
 afterEach(() => {
   cleanup()
+  sessionStorage.clear()
   vi.unstubAllGlobals()
   window.history.replaceState(null, '', '/')
 })
+
+function registered(role) {
+  return Response.json({
+    user: { id: 'account-id', role, fullName: 'Анна Смирнова' },
+    tokens: { accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900 },
+  }, { status: 201 })
+}
 
 function openRegistration(request) {
   vi.stubGlobal('fetch', request)
@@ -26,7 +34,7 @@ it.each([
   ['Заказчик', 'CUSTOMER'],
   ['Исполнитель', 'EXECUTOR'],
 ])('регистрирует участника с ролью %s', async (role, value) => {
-  const request = vi.fn().mockResolvedValue(new Response(null, { status: 201 }))
+  const request = vi.fn().mockResolvedValue(registered(value))
   openRegistration(request)
   expect(screen.getAllByRole('radio')[0].value).toBe('EXECUTOR')
   expect(screen.getAllByRole('radio')[0].checked).toBe(true)
@@ -48,14 +56,16 @@ it.each([
   expect(await screen.findByText('Аккаунт создан')).toBeTruthy()
   expect(screen.getByText('anna@example.test')).toBeTruthy()
   expect(screen.getByText(role)).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'На главную' }).getAttribute('href')).toBe('/')
+  expect(screen.getByRole('link', { name: 'Перейти в профиль' }).getAttribute('href')).toBe('/profile')
+  expect(JSON.parse(sessionStorage.getItem('marketplace.session')).tokens.accessToken).toBe('access-token')
+  expect(screen.getByRole('link', { name: 'IT Подряд' }).getAttribute('href')).toBe('/')
   expect(screen.queryByLabelText('Пароль')).toBeNull()
 })
 
 it('сохраняет заполненную форму при конфликте и позволяет исправить email', async () => {
   const request = vi.fn()
     .mockResolvedValueOnce(new Response(null, { status: 409 }))
-    .mockResolvedValueOnce(new Response(null, { status: 201 }))
+    .mockResolvedValueOnce(registered('EXECUTOR'))
   openRegistration(request)
   fillForm('Исполнитель')
 

@@ -89,11 +89,11 @@ public class ExecutorProfile {
         return skills.stream().map(ExecutorSkill::toResponse).toList();
     }
 
-    public ExecutorProfileResponse toResponse() {
+    public ExecutorProfileResponse toResponse(List<ru.urfu.marketplace.users.profiles.dto.PortfolioItemResponse> portfolio) {
         var qualifications = skillResponses();
         var topSkills = qualifications.stream().map(ExecutorSkillResponse::skill).toList();
         return new ExecutorProfileResponse(userId, displayName, headline, bio, hourlyRate,
                 experienceYears, availability, isStudent, university, verificationStatus, verifiedAt,
-                ratingAvg, ratingCount, completedDeals, topSkills, qualifications);
+                ratingAvg, ratingCount, completedDeals, topSkills, qualifications, portfolio);
     }
 }
