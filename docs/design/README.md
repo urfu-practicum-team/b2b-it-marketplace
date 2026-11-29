@@ -12,6 +12,7 @@
 | `db/migration/V1__core.sql` | Ядро: пользователи, профили, портфолио, заказы (веха 15.11) |
 | `db/migration/V1_1__seed_reference_data.sql` | Справочники: 28 навыков, ставка комиссии 12 % |
 | `db/migration/V1_2__auth_sessions.sql` | Сессии входа, ротация refresh JWT и отзыв сессий |
+| `db/migration/V1_3__executor_skill_order.sql` | Порядок навыков в профиле исполнителя |
 | `db/migration/V2__deals.sql` | Отклики, сделки, NDA, сдача результата, чат, уведомления (веха 29.11) |
 | `db/migration/V3__escrow.sql` | Платежи, webhook-и, споры (веха 13.12) |
 | `db/migration/V4__trust.sql` | Верификация, отзывы (веха 27.12) |
@@ -25,7 +26,7 @@
 
 ## Как пользоваться
 
-* **БД.** Проектные миграции идут в порядке V1, V1.1, V1.2, V2, V3, V4. При запуске приложения Flyway читает миграции из `backend/src/main/resources/db/migration`. Для отдельного развёртывания проектной схемы используйте `psql -d <база> -f` для каждого проектного файла в указанном порядке. Нужен PostgreSQL 14+.
+* **БД.** Проектные миграции идут в порядке V1, V1.1, V1.2, V1.3, V2, V3, V4. При запуске приложения Flyway читает миграции из `backend/src/main/resources/db/migration`. Для отдельного развёртывания проектной схемы используйте `psql -d <база> -f` для каждого проектного файла в указанном порядке. Нужен PostgreSQL 14+.
 * **API.** `openapi.yaml` открывается в Swagger Editor, Postman и Stoplight; по нему можно генерировать клиент для React и интерфейсы контроллеров для Spring. `api.html` открывается в браузере.
 * **NDA.** `nda_template.txt` положить в `src/main/resources/nda/nda_template_v1.txt`.
 

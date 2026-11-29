@@ -1,7 +1,7 @@
 import { useState } from 'react'
+import { EditableSkills, levels } from './SkillTags.jsx'
 
 export const availability = { AVAILABLE: 'Готов к работе', BUSY: 'Занят', UNAVAILABLE: 'Недоступен' }
-export const levels = { JUNIOR: 'Junior', MIDDLE: 'Middle', SENIOR: 'Senior' }
 
 function Editor({ title, button, success, disabled, onSave, children }) {
   const [busy, setBusy] = useState(false)
@@ -146,16 +146,12 @@ export function ExecutorForm({ profile, disabled, save }) {
   </Editor>
 }
 
-export function SkillTag({ name, level, onClick, disabled, expanded }) {
-  const className = 'skill-tag skill-' + level.toLowerCase()
-  const text = name + ' · ' + levels[level]
-  return onClick ? <button type="button" className={className} onClick={onClick} disabled={disabled} aria-expanded={expanded}>{text}</button>
-    : <span className={className}>{text}</span>
+function skillRows(selected) {
+  return (selected ?? []).map(({ skill, level, yearsExperience }) => ({ skillId: skill.id, level, yearsExperience }))
 }
 
-export function SkillsForm({ selected, catalog, disabled, save }) {
-  const [rows, setRows] = useState(() => (selected ?? []).map(({ skill, level, yearsExperience }) =>
-    ({ skillId: skill.id, level, yearsExperience })))
+export function SkillsForm({ selected, catalog, disabled, save, reload }) {
+  const [rows, setRows] = useState(() => skillRows(selected))
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -168,7 +164,7 @@ export function SkillsForm({ selected, catalog, disabled, save }) {
     setNotice('')
     setDraft(next)
   }
-  async function persist(next) {
+  async function persist(next, reordering = false) {
     if (busy || disabled) return
     setBusy(true)
     setError('')
@@ -177,12 +173,27 @@ export function SkillsForm({ selected, catalog, disabled, save }) {
       await save(next)
       setRows(next)
       setDraft(null)
-      setNotice('Навыки сохранены.')
+      setNotice(reordering ? 'Порядок навыков сохранён.' : 'Навыки сохранены.')
     } catch {
-      setError('Не удалось сохранить навыки. Попробуйте ещё раз.')
+      if (reordering) {
+        try {
+          setRows(skillRows(await reload()))
+          setError('Не удалось подтвердить изменение. Показан порядок навыков с сервера.')
+        } catch {
+          setError('Не удалось проверить порядок навыков на сервере. Показан последний загруженный порядок.')
+        }
+      } else {
+        setError('Не удалось сохранить навыки. Попробуйте ещё раз.')
+      }
     } finally {
       setBusy(false)
     }
+  }
+  function move(from, to) {
+    const next = [...rows]
+    const [row] = next.splice(from, 1)
+    next.splice(to, 0, row)
+    return persist(next, true)
   }
   function submit(event) {
     event.preventDefault()
@@ -192,10 +203,8 @@ export function SkillsForm({ selected, catalog, disabled, save }) {
   }
   return <section className="profile-form profile-skills" aria-labelledby="skills-heading">
     <h2 id="skills-heading">Навыки</h2>
-    {rows.length > 0 && <ul className="skill-tags">{rows.map(row =>
-      <li key={row.skillId}><SkillTag name={skillName(row.skillId)} level={row.level} disabled={busy || disabled}
-        expanded={editing && draft.skillId === row.skillId} onClick={() => open({ ...row, mode: 'edit' })} /></li>
-    )}</ul>}
+    {rows.length > 0 && <EditableSkills rows={rows} skillName={skillName} busy={busy || disabled}
+      editorOpen={Boolean(draft)} editingId={editing ? draft.skillId : null} move={move} edit={row => open({ ...row, mode: 'edit' })} />}
     {!draft && remaining.length > 0 && <button className="account-logout" disabled={disabled}
       type="button" onClick={() => open({ mode: 'add', skillId: '', level: '' })}>Добавить навык</button>}
     {draft && <form onSubmit={submit} aria-label={editing ? 'Изменение навыка' : 'Добавление навыка'}>
@@ -217,9 +226,9 @@ export function SkillsForm({ selected, catalog, disabled, save }) {
           <button className="account-logout" type="button" onClick={() => open(null)}>Отмена</button>
           {editing && <button className="skill-remove" type="button" onClick={() => persist(rows.filter(row => row.skillId !== draft.skillId))}>Удалить навык</button>}
         </div>
-        {error && <p role="alert" className="registration-error">{error}</p>}
       </fieldset>
     </form>}
+    {error && <p role="alert" className="registration-error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
   </section>
 }

@@ -16,6 +16,7 @@ import ru.urfu.marketplace.users.profiles.repository.CustomerProfileRepository;
 import ru.urfu.marketplace.users.profiles.repository.ExecutorProfileRepository;
 import ru.urfu.marketplace.users.profiles.repository.SkillRepository;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
@@ -77,9 +78,11 @@ public class ProfileService {
         if (known.size() != ids.size()) {
             throw new InvalidSkills("Выберите навыки из справочника.");
         }
-        var replacement = input.stream()
-                .map(item -> new ExecutorSkill(known.get(item.skillId()), item.level(), item.yearsExperience()))
-                .toList();
+        var replacement = new ArrayList<ExecutorSkill>(input.size());
+        for (var item : input) {
+            replacement.add(new ExecutorSkill(known.get(item.skillId()), item.level(), item.yearsExperience(),
+                    replacement.size()));
+        }
         profile.replaceSkills(replacement);
         return profile.skillResponses();
     }

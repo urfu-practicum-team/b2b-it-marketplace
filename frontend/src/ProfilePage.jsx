@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CustomerForm, ExecutorForm, SkillsForm, SkillTag, availability } from './ProfileForms.jsx'
+import { CustomerForm, ExecutorForm, SkillsForm, availability } from './ProfileForms.jsx'
+import { SkillTag } from './SkillTags.jsx'
 import './profile.css'
 
 export default function ProfilePage({ session, executorId, expired, refreshError, retryRefresh, notice }) {
@@ -38,6 +39,12 @@ export default function ProfilePage({ session, executorId, expired, refreshError
     if (!response.ok) throw new Error(String(response.status))
   }
 
+  async function reloadSkills() {
+    const response = await fetch('/api/v1/executors/me', { headers: { Authorization: 'Bearer ' + token } })
+    if (!response.ok) throw new Error(String(response.status))
+    return (await response.json()).skills
+  }
+
   return (
       <main className="profile-main">
         <div className="profile-title">
@@ -59,7 +66,7 @@ export default function ProfilePage({ session, executorId, expired, refreshError
               : executor ? <>
                 <ExecutorForm profile={loaded.profile} disabled={expired} save={data => save(endpoint, data)} />
                 <SkillsForm selected={loaded.profile.skills} catalog={loaded.skills} disabled={expired}
-                  save={data => save('/executors/me/skills', data)} />
+                  save={data => save('/executors/me/skills', data)} reload={reloadSkills} />
               </> : <CustomerForm profile={loaded.profile} disabled={expired} save={data => save(endpoint, data)} />
           ) : error ? <>
             <p className="registration-error" role="alert">{error}</p>

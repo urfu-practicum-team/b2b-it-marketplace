@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -108,6 +109,31 @@ class ProfileIT {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].level").value("MIDDLE"));
         write("/executors/me/skills", owner, List.of()).andExpect(status().isOk());
         read("/executors/me", owner).andExpect(jsonPath("$.skills").isEmpty());
+    }
+
+    @Test
+    void storesExecutorSkillOrderAcrossReorderingInsertionAndRemoval() throws Exception {
+        var owner = register("EXECUTOR");
+        var viewer = register("CUSTOMER");
+        var catalog = body(read("/skills", owner).andExpect(status().isOk()));
+        int first = catalog.get(0).get("id").asInt();
+        int second = catalog.get(1).get("id").asInt();
+        int third = catalog.get(2).get("id").asInt();
+        int fourth = catalog.get(3).get("id").asInt();
+
+        for (var order : List.of(List.of(third, first, second), List.of(second, first, third),
+                List.of(second, fourth, first, third), List.of(third, fourth))) {
+            var requested = order.stream().map(id -> Map.of("skillId", id)).toList();
+            var orderedIds = contains(order.toArray(Integer[]::new));
+            write("/executors/me/skills", owner, requested).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].skill.id").value(orderedIds));
+            read("/executors/me", owner).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.skills[*].skill.id").value(orderedIds))
+                    .andExpect(jsonPath("$.topSkills[*].id").value(orderedIds));
+            read("/executors/" + owner.at("/user/id").asText(), viewer).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.skills[*].skill.id").value(orderedIds))
+                    .andExpect(jsonPath("$.topSkills[*].id").value(orderedIds));
+        }
     }
 
     private JsonNode register(String role) throws Exception {

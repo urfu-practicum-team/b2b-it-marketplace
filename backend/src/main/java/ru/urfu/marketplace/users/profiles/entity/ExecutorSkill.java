@@ -1,6 +1,7 @@
 package ru.urfu.marketplace.users.profiles.entity;
 
 import jakarta.persistence.Embeddable;
+import jakarta.persistence.Column;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.JoinColumn;
@@ -13,6 +14,9 @@ public class ExecutorSkill {
     @JoinColumn(name = "skill_id")
     private Skill skill;
 
+    @Column(name = "sort_position", nullable = false)
+    private int position;
+
     @Enumerated(EnumType.STRING)
     private SkillLevel level;
 
@@ -20,8 +24,9 @@ public class ExecutorSkill {
 
     protected ExecutorSkill() {}
 
-    public ExecutorSkill(Skill skill, SkillLevel level, Short yearsExperience) {
+    public ExecutorSkill(Skill skill, SkillLevel level, Short yearsExperience, int position) {
         this.skill = skill;
+        this.position = position;
         this.level = level == null ? SkillLevel.MIDDLE : level;
         this.yearsExperience = yearsExperience;
     }

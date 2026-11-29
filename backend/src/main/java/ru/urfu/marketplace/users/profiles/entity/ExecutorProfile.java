@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileUpdate;
@@ -16,7 +17,6 @@ import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -57,6 +57,7 @@ public class ExecutorProfile {
 
     @ElementCollection
     @CollectionTable(name = "executor_skills", joinColumns = @JoinColumn(name = "executor_id"))
+    @OrderBy("position")
     private List<ExecutorSkill> skills = new ArrayList<>();
 
     protected ExecutorProfile() {}
@@ -85,8 +86,7 @@ public class ExecutorProfile {
     }
 
     public List<ExecutorSkillResponse> skillResponses() {
-        return skills.stream().map(ExecutorSkill::toResponse)
-                .sorted(Comparator.comparing(response -> response.skill().name())).toList();
+        return skills.stream().map(ExecutorSkill::toResponse).toList();
     }
 
     public ExecutorProfileResponse toResponse() {

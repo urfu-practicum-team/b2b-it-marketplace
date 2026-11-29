@@ -130,6 +130,109 @@ it('сохраняет сведения и навыки отдельно и по
   expect(writes.at(-1)).toEqual(['/api/v1/executors/me/skills', []])
 })
 
+const savedSkills = [
+  { skill: { id: 3, name: 'SQL' }, level: 'SENIOR', yearsExperience: 8 },
+  { skill, level: 'MIDDLE', yearsExperience: 3 },
+  { skill: { id: 9, name: 'Git' }, level: 'JUNIOR', yearsExperience: null },
+]
+
+function tagsInOrder() {
+  return screen.getAllByRole('listitem').map(item => within(item).getByRole('button', { name: / · / }).textContent)
+}
+
+it('перемещает навык с клавиатуры и сохраняет уровни и опыт всех навыков', async () => {
+  let body
+  const request = vi.fn(async (url, options) => {
+    if (options.method === 'PUT') {
+      body = JSON.parse(options.body)
+      return Response.json([])
+    }
+    return Response.json(url.endsWith('/skills') ? savedSkills.map(row => row.skill) : { ...executor, skills: savedSkills })
+  })
+  openProfile('EXECUTOR', request)
+  const handle = await screen.findByRole('button', { name: 'Переместить навык SQL' })
+  handle.focus()
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+  expect(body).toBeUndefined()
+  fireEvent.keyDown(handle, { key: 'ArrowRight' })
+  expect(await screen.findByText('Порядок навыков сохранён.')).toBeTruthy()
+  expect(body).toEqual([
+    { skillId: 2, level: 'MIDDLE', yearsExperience: 3 },
+    { skillId: 3, level: 'SENIOR', yearsExperience: 8 },
+    { skillId: 9, level: 'JUNIOR', yearsExperience: null },
+  ])
+  expect(tagsInOrder()).toEqual(['Java · Middle', 'SQL · Senior', 'Git · Junior'])
+  expect(document.activeElement).toBe(handle)
+  fireEvent.click(screen.getByRole('button', { name: 'SQL · Senior' }))
+  expect(await screen.findByRole('form', { name: 'Изменение навыка' })).toBeTruthy()
+})
+
+it('сохраняет один раз при отпускании ручки и отменяет перетаскивание при pointercancel', async () => {
+  let writes = 0
+  openProfile('EXECUTOR', async (url, options) => {
+    if (options.method === 'PUT') {
+      writes++
+      return Response.json([])
+    }
+    return Response.json(url.endsWith('/skills') ? savedSkills.map(row => row.skill) : { ...executor, skills: savedSkills })
+  })
+  const handle = await screen.findByRole('button', { name: 'Переместить навык SQL' })
+  handle.setPointerCapture = vi.fn()
+  const destination = screen.getByRole('button', { name: 'Git · Junior' })
+  const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => destination })
+  function pointer(type, x) {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 20 })
+    Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 5 } })
+    fireEvent(handle, event)
+  }
+  try {
+    pointer('pointerdown', 10)
+    pointer('pointermove', 210)
+    pointer('pointercancel', 210)
+    expect(writes).toBe(0)
+    pointer('pointerdown', 10)
+    pointer('pointermove', 210)
+    expect(writes).toBe(0)
+    pointer('pointerup', 210)
+    expect(await screen.findByText('Порядок навыков сохранён.')).toBeTruthy()
+    expect(writes).toBe(1)
+    expect(tagsInOrder()).toEqual(['Java · Middle', 'Git · Junior', 'SQL · Senior'])
+    expect(screen.queryByRole('form', { name: 'Изменение навыка' })).toBeNull()
+  } finally {
+    if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+    else delete document.elementFromPoint
+  }
+})
+
+it('после отказа сохранить порядок возвращает навыки, повторно прочитанные с сервера', async () => {
+  const updated = [savedSkills[2], savedSkills[0], savedSkills[1]]
+  let failed = false
+  openProfile('EXECUTOR', async (url, options) => {
+    if (options.method === 'PUT') {
+      failed = true
+      return new Response(null, { status: 503 })
+    }
+    return Response.json(url.endsWith('/skills') ? savedSkills.map(row => row.skill) :
+      { ...executor, skills: failed ? updated : savedSkills })
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Переместить навык SQL' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Позже' }))
+  expect((await screen.findByRole('alert')).textContent).toMatch(/порядок навыков с сервера/)
+  expect(tagsInOrder()).toEqual(['Git · Junior', 'SQL · Senior', 'Java · Middle'])
+})
+
+it('отображает в публичном профиле навыки в порядке API', async () => {
+  saveSession({ ...user, role: 'CUSTOMER' }, tokens)
+  window.history.replaceState(null, '', '/executors/' + user.id)
+  vi.stubGlobal('fetch', async () => Response.json({ ...executor, skills: savedSkills }))
+  render(<App />)
+  const article = await screen.findByRole('article')
+  expect(within(article).getAllByRole('listitem').map(item => item.textContent))
+    .toEqual(['SQL · Senior', 'Java · Middle', 'Git · Junior'])
+  expect(within(article).queryByRole('button')).toBeNull()
+})
+
 it('после входа по ссылке открывает заказчику публичную карточку с навыками', async () => {
   window.history.replaceState(null, '', '/executors/' + user.id)
   const request = vi.fn()

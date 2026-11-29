@@ -297,7 +297,7 @@ paths:
     put:
       tags: [Executors]
       summary: Заменить список навыков
-      description: Роль `EXECUTOR`. Передаётся полный новый список.
+      description: Роль `EXECUTOR`. Передаётся полный новый список в порядке показа навыков в профиле.
       requestBody:
         required: true
         content:
@@ -1626,6 +1626,7 @@ components:
         isStudent: { type: boolean }
         topSkills:
           type: array
+          description: Навыки в порядке, заданном исполнителем.
           items: { $ref: '#/components/schemas/Skill' }
     ExecutorPage:
       allOf:
@@ -1645,6 +1646,7 @@ components:
             skills:
               type: array
               items: { $ref: '#/components/schemas/ExecutorSkill' }
+              description: Квалификации в порядке, заданном исполнителем.
             portfolio:
               type: array
               items: { $ref: '#/components/schemas/PortfolioItem' }
