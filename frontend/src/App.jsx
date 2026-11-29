@@ -1,21 +1,27 @@
-import { useEffect, useState } from 'react'
-import { clearSession, readSession, requestAuth, saveSession } from './auth.js'
+import { useEffect, useRef, useState } from 'react'
+import { clearSession, readSession, refreshSession, requestAuth, saveSession } from './auth.js'
 import Login from './Login.jsx'
 import Registration from './Registration.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
+const storageError = 'Браузер не сохранил обновлённый сеанс. После перезагрузки может потребоваться повторный вход.'
+const removeError = 'Браузер не удалил данные сеанса. При необходимости очистите данные сайта.'
 
 export default function App() {
-  const [session, setSession] = useState(readSession)
+  const [session, setSession] = useState(() => window.history.state?.discardSession ? null : readSession())
   const [path, setPath] = useState(() => window.location.pathname)
   const [now, setNow] = useState(Date.now)
   const [refreshError, setRefreshError] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const [notice, setNotice] = useState('')
+  const ignoreSavedSession = useRef(false)
   const expired = session !== null && now >= session.expiresAt
 
   useEffect(() => {
     function restorePage(event) {
       if (event.type === 'pageshow' && !event.persisted) return
-      setSession(readSession())
+      if (!ignoreSavedSession.current && !window.history.state?.discardSession) setSession(readSession())
       setPath(window.location.pathname)
       setNow(Date.now())
       setRefreshError(false)
@@ -36,49 +42,73 @@ export default function App() {
   }, [session, expired, now])
 
   useEffect(() => {
-    if (!expired || refreshError) return
-    const controller = new AbortController()
+    if (!expired || refreshError || loggingOut || logoutError) return
+    let ignore = false
 
     async function refresh() {
       try {
         const { refreshToken } = session.tokens
-        const response = await requestAuth('refresh', { refreshToken }, controller.signal)
-        const tokens = response.ok ? await response.json() : null
-        if (controller.signal.aborted || readSession()?.tokens.refreshToken !== refreshToken) return
+        const { status, tokens } = await refreshSession(refreshToken)
+        if (ignore) return
 
-        if (response.status === 401) {
-          clearSession()
+        if (status === 401) {
+          ignoreSavedSession.current = !clearSession()
+          setNotice(ignoreSavedSession.current ? removeError : '')
           setSession(null)
-          window.history.replaceState(null, '', '/login')
+          window.history.replaceState({ discardSession: ignoreSavedSession.current }, '', '/login')
           setPath('/login')
         } else if (tokens) {
-          setSession(saveSession(session.user, tokens))
+          const updated = saveSession(session.user, tokens)
+          ignoreSavedSession.current = !updated.saved
+          setNotice(updated.saved ? '' : storageError)
+          setSession(updated.session)
           setNow(Date.now())
         } else {
           setRefreshError(true)
         }
       } catch {
-        if (!controller.signal.aborted) setRefreshError(true)
+        if (!ignore) setRefreshError(true)
       }
     }
 
     refresh()
-    return () => controller.abort()
-  }, [session, expired, refreshError])
+    return () => { ignore = true }
+  }, [session, expired, refreshError, loggingOut, logoutError])
 
   function login({ user, tokens }) {
-    setSession(saveSession(user, tokens))
+    const updated = saveSession(user, tokens)
+    if (!updated.saved) {
+      void requestAuth('logout', { refreshToken: tokens.refreshToken }).catch(() => {})
+      return false
+    }
+    ignoreSavedSession.current = false
+    setNotice('')
+    setSession(updated.session)
     setNow(Date.now())
     window.history.replaceState(null, '', '/')
     setPath('/')
+    return true
   }
 
-  function logout() {
-    clearSession()
-    setSession(null)
-    setRefreshError(false)
-    window.history.replaceState(null, '', '/login')
-    setPath('/login')
+  async function logout() {
+    if (loggingOut) return
+    setLoggingOut(true)
+    setLogoutError('')
+    try {
+      const response = await requestAuth('logout', { refreshToken: session.tokens.refreshToken })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+      ignoreSavedSession.current = !clearSession()
+      setNotice(ignoreSavedSession.current ? removeError : '')
+      setSession(null)
+      setRefreshError(false)
+      window.history.replaceState({ discardSession: ignoreSavedSession.current }, '', '/login')
+      setPath('/login')
+    } catch {
+      setLogoutError('Не удалось завершить сеанс на сервере. Повторите выход.')
+    } finally {
+      setLoggingOut(false)
+    }
   }
 
   if (session) {
@@ -88,7 +118,9 @@ export default function App() {
         <main className="registration-main">
           <h1>Личный кабинет</h1>
           <div className="registration-panel registration-fields">
-            {expired ? (
+            {logoutError ? (
+              <p className="registration-error" role="alert">{logoutError}</p>
+            ) : expired ? (
               <>
                 <p role="status">{refreshError ? 'Не удалось обновить сеанс.' : 'Обновляем сеанс…'}</p>
                 {refreshError && <button type="button" onClick={() => setRefreshError(false)}>Повторить</button>}
@@ -99,14 +131,17 @@ export default function App() {
                 <p>{roleNames[session.user.role]}</p>
               </>
             )}
-            <button className="account-logout" type="button" onClick={logout}>Выйти</button>
+            {notice && <p className="registration-error" role="alert">{notice}</p>}
+            <button className="account-logout" type="button" onClick={logout} disabled={loggingOut}>
+              {loggingOut ? 'Выходим…' : 'Выйти'}
+            </button>
           </div>
         </main>
       </div>
     )
   }
 
-  if (['/login', '/login/'].includes(path)) return <Login onLogin={login} />
+  if (['/login', '/login/'].includes(path)) return <Login onLogin={login} notice={notice} />
   if (['/register', '/register/'].includes(path)) return <Registration />
   return <HealthPage />
 }

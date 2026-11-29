@@ -12,6 +12,7 @@ import ru.urfu.marketplace.common.error.ApiError;
 import ru.urfu.marketplace.users.identity.dto.LoginRequest;
 import ru.urfu.marketplace.users.identity.dto.RefreshRequest;
 import ru.urfu.marketplace.users.identity.service.AuthenticationService;
+import ru.urfu.marketplace.users.identity.service.AuthSessions;
 import ru.urfu.marketplace.users.identity.service.BlockedAccount;
 
 import java.time.Instant;
@@ -22,9 +23,11 @@ import java.util.List;
 public class AuthenticationController {
 
     private final AuthenticationService authentication;
+    private final AuthSessions sessions;
 
-    public AuthenticationController(AuthenticationService authentication) {
+    public AuthenticationController(AuthenticationService authentication, AuthSessions sessions) {
         this.authentication = authentication;
+        this.sessions = sessions;
     }
 
     @PostMapping("/login")
@@ -38,11 +41,17 @@ public class AuthenticationController {
 
     @PostMapping("/refresh")
     ResponseEntity<?> refresh(@RequestBody RefreshRequest request) {
-        var response = authentication.refresh(request.refreshToken());
+        var response = sessions.refresh(request.refreshToken());
         if (response.isEmpty()) {
             return error(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Срок действия сеанса истёк. Войдите снова.");
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response.get());
+    }
+
+    @PostMapping("/logout")
+    ResponseEntity<Void> logout(@RequestBody RefreshRequest request) {
+        sessions.logout(request.refreshToken());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @ExceptionHandler(BlockedAccount.class)

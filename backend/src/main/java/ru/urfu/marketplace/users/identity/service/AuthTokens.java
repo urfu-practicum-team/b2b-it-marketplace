@@ -9,6 +9,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Component;
 import ru.urfu.marketplace.users.identity.dto.TokenPair;
+import ru.urfu.marketplace.users.identity.entity.UserAccount;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -19,7 +20,6 @@ import java.util.UUID;
 public class AuthTokens {
 
     private static final Duration ACCESS_TTL = Duration.ofMinutes(15);
-    private static final Duration REFRESH_TTL = Duration.ofDays(7);
     private static final JwsHeader HEADER = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build();
 
     private final JwtEncoder encoder;
@@ -30,7 +30,7 @@ public class AuthTokens {
         this.decoder = decoder;
     }
 
-    Optional<UUID> refreshSubject(String token) {
+    Optional<RefreshClaims> readRefresh(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
@@ -38,8 +38,10 @@ public class AuthTokens {
             var jwt = decoder.decode(token);
             if ("refresh".equals(jwt.getClaims().get("token_use"))
                     && jwt.getExpiresAt() != null && jwt.getExpiresAt().isAfter(Instant.now())
-                    && jwt.getSubject() != null) {
-                return Optional.of(UUID.fromString(jwt.getSubject()));
+                    && jwt.getSubject() != null && jwt.getId() != null
+                    && jwt.getClaims().get("sid") instanceof String sessionId) {
+                return Optional.of(new RefreshClaims(UUID.fromString(jwt.getSubject()), UUID.fromString(sessionId),
+                        UUID.fromString(jwt.getId()), jwt.getExpiresAt()));
             }
         } catch (JwtException | IllegalArgumentException ignored) {
             return Optional.empty();
@@ -47,20 +49,21 @@ public class AuthTokens {
         return Optional.empty();
     }
 
-    TokenPair issue(UUID userId, String role) {
-        Instant now = Instant.now();
-        var access = claims(userId, now, ACCESS_TTL, "access").claim("role", role).build();
-        var refresh = claims(userId, now, REFRESH_TTL, "refresh").build();
+    TokenPair issue(UserAccount account, UUID sessionId, UUID refreshTokenId, Instant now, Instant refreshExpiresAt) {
+        var access = claims(account.getId(), UUID.randomUUID(), now, now.plus(ACCESS_TTL), "access")
+                .claim("role", account.getRole().name()).build();
+        var refresh = claims(account.getId(), refreshTokenId, now, refreshExpiresAt, "refresh")
+                .claim("sid", sessionId.toString()).build();
 
         return new TokenPair(sign(access), sign(refresh), ACCESS_TTL.toSeconds());
     }
 
-    private JwtClaimsSet.Builder claims(UUID userId, Instant now, Duration ttl, String type) {
+    private JwtClaimsSet.Builder claims(UUID userId, UUID tokenId, Instant now, Instant expiresAt, String type) {
         return JwtClaimsSet.builder()
                 .subject(userId.toString())
-                .id(UUID.randomUUID().toString())
+                .id(tokenId.toString())
                 .issuedAt(now)
-                .expiresAt(now.plus(ttl))
+                .expiresAt(expiresAt)
                 .claim("token_use", type);
     }
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { requestAuth } from './auth.js'
 import './registration.css'
 
-export default function Login({ onLogin }) {
+export default function Login({ onLogin, notice }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
@@ -17,7 +17,9 @@ export default function Login({ onLogin }) {
     try {
       const response = await requestAuth('login', fields)
       if (response.ok) {
-        onLogin(await response.json())
+        if (!onLogin(await response.json())) {
+          setError('Браузер не разрешает сохранить сеанс. Разрешите хранение данных сайта и повторите вход.')
+        }
         return
       }
       if (response.status === 401) {
@@ -40,6 +42,7 @@ export default function Login({ onLogin }) {
       <main className="login-main">
         <div className="registration-panel login-panel">
           <h1>Вход</h1>
+          {notice && <p className="registration-error" role="alert">{notice}</p>}
           <form onSubmit={login} aria-label="Вход" aria-busy={submitting}>
             <fieldset className="registration-fields" disabled={submitting}>
               <div className="registration-field">

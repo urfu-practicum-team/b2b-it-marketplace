@@ -10,7 +10,8 @@
 |---|---|
 | Базовый путь | `/api/v1`, JSON (UTF-8) |
 | Аутентификация | `Authorization: Bearer <accessToken>` (JWT, TTL 15 мин) |
-| Обновление токена | `POST /auth/refresh` с `refreshToken` (stateless JWT, TTL 7 суток). Выход — удаление токенов на клиенте |
+| Обновление токена | `POST /auth/refresh` с текущим refresh JWT атомарно заменяет пару токенов. Сессия истекает через 7 суток после входа или регистрации |
+| Выход | `POST /auth/logout` с refresh JWT отзывает текущую сессию. После ответа клиент удаляет токены. Access JWT действует до исходного срока `exp` |
 | Роли | `CUSTOMER`, `EXECUTOR`, `ADMIN`; роль `ADMIN` через API создать нельзя |
 | Идентификаторы | UUID |
 | Деньги | число с двумя знаками (`100000.00`), валюта RUB |
@@ -242,6 +243,7 @@ sequenceDiagram
 | `POST` | `/auth/register` | без JWT | Регистрация заказчика или исполнителя |
 | `POST` | `/auth/login` | без JWT | Вход по email и паролю |
 | `POST` | `/auth/refresh` | без JWT | Обновление пары токенов |
+| `POST` | `/auth/logout` | refresh JWT в теле | Отзыв текущей сессии |
 
 **Users**
 
