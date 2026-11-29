@@ -1,0 +1,193 @@
+.profile-link { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
+.account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.account-menu { position: relative; min-width: 0; }
+.registration .account-trigger {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin: 0;
+  max-width: min(60vw, 22rem);
+  min-height: 2.5rem;
+  border-color: transparent;
+  color: var(--surface);
+  background: transparent;
+}
+.account-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-trigger::after {
+  content: '';
+  width: .4rem;
+  height: .4rem;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.account-trigger[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.registration .account-trigger:hover:not(:disabled), .registration .account-trigger[aria-expanded="true"] { background: #51434d; }
+.registration .account-trigger:focus-visible { outline-color: var(--surface); }
+.account-navigation {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + .4rem);
+  right: 0;
+  display: grid;
+  min-width: 12rem;
+  padding: .375rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--surface);
+}
+.account-navigation a, .registration .account-navigation button {
+  justify-self: stretch;
+  padding: .625rem .75rem;
+  margin: 0;
+  border: 0;
+  border-radius: .25rem;
+  text-align: start;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.account-navigation a:hover, .registration .account-navigation button:hover:not(:disabled),
+.account-navigation [aria-current="page"] { background: var(--paper); color: var(--accent); }
+.registration .account-navigation :focus-visible { outline-color: var(--accent); }
+.profile-main {
+  width: min(55rem, calc(100% - 2rem));
+  margin-inline: auto;
+  padding-block: clamp(1.75rem, 5vw, 4rem);
+  overflow-wrap: anywhere;
+}
+.profile-title, .profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1rem;
+}
+.profile-title { justify-content: space-between; margin-bottom: 1.5rem; }
+.profile-share { position: relative; display: grid; justify-items: start; gap: .25rem; }
+.registration .copy-link {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  margin: 0;
+}
+.copy-tooltip {
+  visibility: hidden;
+  position: absolute;
+  top: calc(2.75rem + .25rem);
+  right: 0;
+  z-index: 1;
+  width: max-content;
+  padding: .25rem .5rem;
+  border-radius: .25rem;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: .8125rem;
+  pointer-events: none;
+}
+.copy-link:hover + .copy-tooltip, .copy-link:focus-visible + .copy-tooltip { visibility: visible; }
+.profile-share:has(input) .copy-tooltip { display: none; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.public-identity { display: grid; gap: .25rem; }
+.public-headline { color: var(--accent); font-size: 1.125rem; font-weight: 600; }
+@media (max-width: 40rem) {
+  .profile-title > .profile-actions { width: 100%; }
+  .profile-actions .profile-share { margin-inline-start: auto; }
+}
+.profile-main textarea, .profile-main select {
+  min-width: 0; width: 100%; min-height: 2.75rem;
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: .5rem .75rem; color: var(--ink); background: var(--surface);
+  font: inherit;
+}
+.profile-main textarea { resize: vertical; min-height: 6rem; }
+.profile-main legend { margin-bottom: .75rem; font-weight: 700; font-size: 1.125rem; }
+.profile-select { display: grid; gap: .375rem; font-weight: 600; }
+.profile-select select { font-weight: 400; }
+.profile-form + .profile-form { border-top: 1px solid var(--line); padding-top: 1.5rem; margin-top: .5rem; }
+.profile-skills { display: grid; gap: 1rem; }
+.skill-tags, .public-profile .skill-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.skill-tag, .registration .skill-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: .25rem .75rem;
+  margin: 0;
+  border: 1px solid var(--tag-line);
+  border-radius: 2rem;
+  background: var(--tag-bg);
+  color: var(--tag-ink);
+  font: 600 .9375rem/1.4 "Segoe UI", system-ui, sans-serif;
+}
+.skill-junior { --tag-bg: var(--paper); --tag-line: var(--line); --tag-ink: var(--muted); }
+.skill-middle { --tag-bg: #f6edf2; --tag-line: #cfafc0; --tag-ink: var(--accent); }
+.skill-senior { --tag-bg: var(--accent); --tag-line: var(--accent); --tag-ink: var(--surface); }
+.registration button.skill-tag:hover:not(:disabled), .registration .skill-tag[aria-expanded="true"] {
+  background: var(--tag-bg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.registration .skill-editor { padding: 1rem; background: var(--paper); border-radius: .5rem; }
+.editable-skill { position: relative; display: inline-flex; align-items: stretch; }
+.registration .editable-skill:has(.skill-handle) .skill-tag {
+  border-start-start-radius: 0; border-end-start-radius: 0;
+}
+.registration .skill-handle {
+  display: grid;
+  place-items: center;
+  min-height: 2rem;
+  min-width: 2rem;
+  margin: 0;
+  padding: .375rem;
+  border: 1px solid var(--tag-line);
+  border-inline-end: none;
+  border-radius: 2rem 0 0 2rem;
+  background: var(--tag-bg);
+  color: var(--tag-ink);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.registration .skill-handle:hover:not(:disabled) {
+  background: var(--tag-bg); outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.registration .skill-handle:active { cursor: grabbing; }
+.registration .skill-handle[aria-disabled="true"] { opacity: .6; cursor: default; }
+.editable-skill[data-insert]::after {
+  content: ''; position: absolute; inset-block: 0; width: 3px;
+  border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+.editable-skill[data-insert="before"]::after { inset-inline-start: -.3rem; }
+.editable-skill[data-insert="after"]::after { inset-inline-end: -.3rem; }
+.skill-drag-preview { position: fixed; z-index: 3; transform: translate(-50%, -125%); pointer-events: none; }
+@media (pointer: coarse) {
+  .registration .skill-handle { min-height: 2.75rem; min-width: 2.75rem; }
+}
+.registration .skill-remove { color: var(--error); background: transparent; border-color: transparent; }
+.registration .skill-remove:hover:not(:disabled) { background: var(--surface); }
+.profile-main .account-logout:hover:not(:disabled) { background: var(--paper); }
+.public-profile dl, .public-profile h3, .public-profile ul { margin: 0; }
+.public-profile dl:empty { display: none; }
+.public-profile dl div { display: flex; justify-content: space-between; gap: .75rem; border-bottom: 1px solid var(--line); padding: .5rem 0; }
+.public-profile dt { color: var(--muted); }
+.public-profile dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.public-profile h3 { margin-bottom: .5rem; }
+.public-profile ul { padding-left: 1.5rem; }
+.profile-bio { white-space: pre-line; }

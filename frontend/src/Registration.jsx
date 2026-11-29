@@ -73,12 +73,12 @@ export default function Registration() {
                   <legend>Тип аккаунта</legend>
                   <div className="registration-role-options">
                     <label>
-                      <input type="radio" name="role" value="CUSTOMER" required />
-                      <span>Заказчик<small>Размещаю задания</small></span>
+                      <input type="radio" name="role" value="EXECUTOR" required defaultChecked />
+                      <span>Исполнитель<small>Беру задания в работу</small></span>
                     </label>
                     <label>
-                      <input type="radio" name="role" value="EXECUTOR" required />
-                      <span>Исполнитель<small>Беру задания в работу</small></span>
+                      <input type="radio" name="role" value="CUSTOMER" required />
+                      <span>Заказчик<small>Размещаю задания</small></span>
                     </label>
                   </div>
                 </fieldset>
