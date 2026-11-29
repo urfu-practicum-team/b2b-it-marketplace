@@ -10,6 +10,10 @@
 - **API.** Контроллеры Spring находятся в `backend/src/main/java/ru/urfu/marketplace/`. Проектный контракт описывает в том числе запланированные операции. При интеграции клиента проверяй наличие обработчика в коде. [Контракт OpenAPI](docs/design/openapi.yaml)
 - **База данных.** Flyway применяет миграции из `backend/src/main/resources/db/migration/`. В `docs/design/db/migration/` хранятся проектные SQL-файлы, в том числе для будущих этапов. Назначение таблиц и связи описаны в [модели данных](docs/design/erd.md).
 
+## Стиль кода
+
+В Java и JavaScript (включая JSX) всегда заключай тело каждой ветви `if`, `else if`, `else` и каждого цикла `for`, `while`, `do … while` в фигурные скобки `{}`, даже если внутри всего один оператор.
+
 ## Сборка и проверка
 
 - **Сервер.** Сборка с JDK 21 — `mvn -f backend/pom.xml package`. Для интеграционных тестов выполни `mvn -f backend/pom.xml verify` с работающим Docker. Testcontainers поднимет отдельный PostgreSQL.
