@@ -8,7 +8,7 @@ info:
 
     ## Общие соглашения
     * Базовый путь `/api/v1`, формат JSON (UTF-8), даты — ISO 8601 (UTC).
-    * Аутентификация: `Authorization: Bearer <accessToken>` (JWT, TTL 15 мин). Обновление — `/auth/refresh`. Refresh-токен — JWT (TTL 7 суток), серверное хранилище токенов не ведётся: выход выполняется удалением токенов на клиенте.
+    * Аутентификация: `Authorization: Bearer <accessToken>` (JWT, TTL 15 мин). Каждый вход или регистрация открывает отдельную сессию на 7 суток. `/auth/refresh` атомарно заменяет refresh JWT без продления срока сессии. `/auth/logout` отзывает текущую сессию, ранее выданный access JWT действует до exp.
     * Роли: `CUSTOMER`, `EXECUTOR`, `ADMIN`. Ограничения по ролям указаны в описании операций.
     * Деньги — число с двумя знаками после запятой, валюта RUB. Идентификаторы — UUID.
     * Пагинация: `?page=0&size=20&sort=field,desc`; ответ содержит `items`, `page`, `size`, `totalItems`, `totalPages`.
@@ -105,6 +105,7 @@ paths:
     post:
       tags: [Auth]
       summary: Обновление пары токенов
+      description: Принимается только текущий refresh JWT активной сессии. После успешного обновления использованный JWT получает 401.
       security: []
       requestBody:
         required: true
@@ -122,6 +123,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TokenPair' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход из текущей сессии
+      description: Отзывает право сессии на обновление по подписанному refresh JWT этой сессии, включая JWT, уже заменённый при обновлении. Повторный вызов и запрос с недействительным JWT возвращают 204. Остальные сессии сохраняются. После ответа клиент удаляет оба токена.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '204': { description: Сессия отозвана или уже недействительна }
   /users/me:
     get:
       tags: [Users]
@@ -156,6 +174,7 @@ paths:
     post:
       tags: [Users]
       summary: Сменить пароль
+      description: Смена пароля отзывает право на обновление у всех сессий пользователя.
       requestBody:
         required: true
         content:
@@ -1299,6 +1318,7 @@ paths:
     post:
       tags: [Admin]
       summary: Заблокировать пользователя
+      description: Блокировка отзывает право на обновление у всех сессий пользователя. Разблокировка не восстанавливает отозванные сессии.
       parameters:
         - { $ref: '#/components/parameters/UserId' }
       requestBody:

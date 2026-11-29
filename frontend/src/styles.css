@@ -24,3 +24,9 @@ body {
   padding: 0.75rem 1rem;
   background: #fff;
 }
+
+.health-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}

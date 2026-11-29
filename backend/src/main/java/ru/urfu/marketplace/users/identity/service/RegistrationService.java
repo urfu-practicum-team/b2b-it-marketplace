@@ -23,14 +23,14 @@ public class RegistrationService {
     private final UserRepository users;
     private final ProfileRegistrationService profiles;
     private final PasswordEncoder passwords;
-    private final AuthTokens tokens;
+    private final AuthSessions sessions;
 
     RegistrationService(UserRepository users, ProfileRegistrationService profiles, PasswordEncoder passwords,
-                        AuthTokens tokens) {
+                        AuthSessions sessions) {
         this.users = users;
         this.profiles = profiles;
         this.passwords = passwords;
-        this.tokens = tokens;
+        this.sessions = sessions;
     }
 
     @Transactional
@@ -46,9 +46,7 @@ public class RegistrationService {
             case EXECUTOR -> profiles.createExecutor(account.getId(), account.getFullName());
         }
 
-        var user = new UserResponse(account.getId(), account.getEmail(), account.getFullName(), account.getPhone(),
-                account.getRole().name(), account.getStatus().name(), account.isEmailConfirmed(), account.getCreatedAt());
-        return new AuthResponse(tokens.issue(account.getId(), role.name()), user);
+        return new AuthResponse(sessions.open(account), UserResponse.from(account));
     }
 
     private UserAccount createAccount(RegisterRequest request, UserRole role) {

@@ -8,6 +8,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import ru.urfu.marketplace.users.identity.entity.UserStatus;
+import ru.urfu.marketplace.users.identity.service.AccountSecurityService;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -22,7 +24,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -65,6 +69,119 @@ class RegistrationIT {
 
     @Autowired
     private EntityManager entities;
+
+    @Autowired
+    private AccountSecurityService accountSecurity;
+
+    @Test
+    void logsInWithRegisteredCredentialsAndRefreshesOnlyWithRefreshToken() throws Exception {
+        var registration = register(validRequest("\"EXECUTOR\"")).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        var registered = json.readTree(registration.getContentAsByteArray());
+        var login = authenticate("login", Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        var loggedIn = json.readTree(login.getContentAsByteArray());
+        assertThat(loggedIn.path("user")).isEqualTo(registered.path("user"));
+
+        var tokens = loggedIn.path("tokens");
+        authenticate("refresh", Map.of("refreshToken", tokens.path("accessToken").asText()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        authenticate("refresh", Map.of("refreshToken", "invalid"))
+                .andExpect(status().isUnauthorized());
+
+        var refreshed = authenticate("refresh", Map.of("refreshToken", tokens.path("refreshToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andReturn().getResponse();
+        var refreshedTokens = json.readTree(refreshed.getContentAsByteArray());
+        assertThat(refreshedTokens.path("refreshToken")).isNotEqualTo(tokens.path("refreshToken"));
+        var previous = SignedJWT.parse(tokens.path("refreshToken").asText()).getJWTClaimsSet();
+        var current = SignedJWT.parse(refreshedTokens.path("refreshToken").asText()).getJWTClaimsSet();
+        assertThat(current.getExpirationTime()).isEqualTo(previous.getExpirationTime());
+        sessionRequest("refresh", tokens.path("refreshToken").asText()).andExpect(status().isUnauthorized());
+        var access = SignedJWT.parse(refreshedTokens.path("accessToken").asText());
+        assertToken(UUID.fromString(registered.path("user").path("id").asText()),
+                access, "access", Duration.ofMinutes(15));
+        assertThat(access.getJWTClaimsSet().getStringClaim("role")).isEqualTo("EXECUTOR");
+    }
+
+    @Test
+    void rejectsInvalidCredentialsAndBlocksLoginAndRefreshForBlockedAccount() throws Exception {
+        var registration = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        var registered = json.readTree(registration.getContentAsByteArray());
+        for (var credentials : java.util.List.of(Map.of("email", email, "password", "wrong"),
+                Map.of("email", "unknown@example.test", "password", PASSWORD))) {
+            authenticate("login", credentials)
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                    .andExpect(jsonPath("$.message").value("Неверный email или пароль."))
+                    .andExpect(jsonPath("$.tokens").doesNotExist());
+        }
+
+        UUID userId = UUID.fromString(registered.at("/user/id").asText());
+        accountSecurity.changeStatus(userId, UserStatus.BLOCKED);
+        authenticate("login", Map.of("email", email, "password", PASSWORD))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("USER_BLOCKED"));
+        authenticate("refresh", Map.of("refreshToken", registered.path("tokens").path("refreshToken").asText()))
+                .andExpect(status().isUnauthorized());
+        accountSecurity.changeStatus(userId, UserStatus.ACTIVE);
+        sessionRequest("refresh", registered.path("tokens").path("refreshToken").asText())
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutWithPreviousTokenRevokesOnlyItsSession() throws Exception {
+        String initial = registrationRefreshToken();
+        String independent = loginRefreshToken();
+        var rotated = sessionRequest("refresh", initial).andExpect(status().isOk());
+        String current = refreshToken(rotated, "/refreshToken");
+
+        sessionRequest("logout", initial).andExpect(status().isNoContent());
+        sessionRequest("logout", initial).andExpect(status().isNoContent());
+        sessionRequest("refresh", current).andExpect(status().isUnauthorized());
+        sessionRequest("refresh", independent).andExpect(status().isOk());
+    }
+
+    @Test
+    void changingPasswordRevokesEverySession() throws Exception {
+        var registered = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated());
+        String registration = refreshToken(registered, "/tokens/refreshToken");
+        var body = json.readTree(registered.andReturn().getResponse().getContentAsByteArray());
+        UUID userId = UUID.fromString(body.at("/user/id").asText());
+        String login = loginRefreshToken();
+
+        accountSecurity.replacePasswordHash(userId, passwords.encode("new password"));
+
+        sessionRequest("refresh", registration).andExpect(status().isUnauthorized());
+        sessionRequest("refresh", login).andExpect(status().isUnauthorized());
+        authenticate("login", Map.of("email", email, "password", "new password")).andExpect(status().isOk());
+    }
+
+    @Test
+    void concurrentRefreshRequestsRotateTokenOnce() throws Exception {
+        String token = registrationRefreshToken();
+        var responses = concurrently(() -> sessionRequest("refresh", token), () -> sessionRequest("refresh", token));
+        assertThat(responses).extracting(response -> response.andReturn().getResponse().getStatus())
+                .containsExactlyInAnyOrder(200, 401);
+    }
+
+    @Test
+    void concurrentLogoutRevokesEvenIfRefreshWinsTheRace() throws Exception {
+        String token = registrationRefreshToken();
+        var responses = concurrently(() -> sessionRequest("refresh", token), () -> sessionRequest("logout", token));
+        responses.get(1).andExpect(status().isNoContent());
+        var refresh = responses.getFirst();
+        int refreshStatus = refresh.andReturn().getResponse().getStatus();
+        assertThat(refreshStatus).isIn(200, 401);
+        if (refreshStatus == 200) {
+            sessionRequest("refresh", refreshToken(refresh, "/refreshToken")).andExpect(status().isUnauthorized());
+        }
+        sessionRequest("refresh", token).andExpect(status().isUnauthorized());
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"CUSTOMER", "EXECUTOR"})
@@ -154,6 +271,46 @@ class RegistrationIT {
 
     private ResultActions register(String body) throws Exception {
         return mvc.perform(post("/api/v1/auth/register").contentType(APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions authenticate(String operation, Map<String, String> fields) throws Exception {
+        return mvc.perform(post("/api/v1/auth/" + operation).contentType(APPLICATION_JSON)
+                .content(json.writeValueAsBytes(fields)));
+    }
+
+    private ResultActions sessionRequest(String operation, String refreshToken) throws Exception {
+        return authenticate(operation, Map.of("refreshToken", refreshToken));
+    }
+
+    private String registrationRefreshToken() throws Exception {
+        return refreshToken(register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated()),
+                "/tokens/refreshToken");
+    }
+
+    private String loginRefreshToken() throws Exception {
+        return refreshToken(authenticate("login", Map.of("email", email, "password", PASSWORD))
+                .andExpect(status().isOk()), "/tokens/refreshToken");
+    }
+
+    private String refreshToken(ResultActions response, String path) throws Exception {
+        return json.readTree(response.andReturn().getResponse().getContentAsByteArray()).at(path).asText();
+    }
+
+    private List<ResultActions> concurrently(Callable<ResultActions> first, Callable<ResultActions> second)
+            throws Exception {
+        var start = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var firstResult = workers.submit(() -> {
+                start.await();
+                return first.call();
+            });
+            var secondResult = workers.submit(() -> {
+                start.await();
+                return second.call();
+            });
+            start.countDown();
+            return List.of(firstResult.get(), secondResult.get());
+        }
     }
 
     private String validRequest(String role) {

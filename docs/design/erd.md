@@ -24,9 +24,11 @@
 | `V4__trust.sql` | до 27.12 | Доверие: верификация, отзывы | 2 | 9 |
 | `V1_1__seed_reference_data.sql` | до 15.11 | 28 навыков, ставка комиссии 12 % | — | — |
 
-Порядок применения Flyway: `V1` → `V1.1` → `V2` → `V3` → `V4`. Каждая следующая миграция только **добавляет** таблицы (кроме одной команды `ALTER TABLE files` в V2), поэтому можно спокойно работать на V1 и подключать остальное по мере готовности. Пока нет V4 (верификации), правило «откликаться могут только `VERIFIED`» удобно отключить флагом конфигурации или вручную проставить исполнителям `verification_status = 'VERIFIED'`.
+Flyway применяет миграции в порядке `V1` → `V1.1` → `V1.2` → `V2` → `V3` → `V4`. За отзыв сессий при изменении учётной записи отвечает `AccountSecurityService`. Пока нет V4 (верификации), правило «откликаться могут только `VERIFIED`» удобно отключить флагом конфигурации или вручную проставить исполнителям `verification_status = 'VERIFIED'`.
 
 ## ERD
+
+Схема ядра и этапов развития. Таблица сессий добавлена в текстовое описание и Mermaid-схему ниже.
 
 ![ERD](erd.png)
 
@@ -44,6 +46,12 @@
 | `orders` | Заказы заказчиков |
 | `order_skills` | Требуемые навыки заказа (M:N) |
 | `platform_settings` | Настройки платформы (ставка комиссии 10–15 %) |
+
+**[V1_2__auth_sessions.sql](../../backend/src/main/resources/db/migration/V1_2__auth_sessions.sql)** — Сессии входа
+
+| Таблица | Назначение |
+|---|---|
+| `auth_sessions` | Сессии пользователя, текущий `jti` refresh JWT и срок обновления. Внешний ключ `user_id` допускает несколько независимых сессий на одну запись `users`. При смене хеша пароля, блокировке или удалении пользователя записи сессий удаляются в той же транзакции |
 
 **V2__deals.sql** — Сделки: отклики, сделка, NDA, сдача результата, чат, уведомления
 
@@ -121,6 +129,12 @@ erDiagram
         timestamptz last_login_at
         timestamptz created_at
         timestamptz updated_at
+    }
+    auth_sessions {
+        uuid id PK
+        uuid user_id FK
+        uuid refresh_token_id
+        timestamptz expires_at
     }
     customer_profiles {
         uuid user_id PK,FK
@@ -347,6 +361,7 @@ erDiagram
         text comment
         timestamptz created_at
     }
+    users ||--o{ auth_sessions : "user_id"
     users ||--|| customer_profiles : "user_id"
     users ||--|| executor_profiles : "user_id"
     executor_profiles ||--o{ executor_skills : "executor_id"

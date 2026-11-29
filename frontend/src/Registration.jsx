@@ -56,6 +56,7 @@ export default function Registration() {
             <div><dt>Email</dt><dd>{account.email}</dd></div>
             <div><dt>Тип аккаунта</dt><dd>{account.role === 'CUSTOMER' ? 'Заказчик' : 'Исполнитель'}</dd></div>
           </dl>
+          <p><a href="/login">Войти</a></p>
           <a href="/">На главную</a>
         </main>
       ) : (
@@ -63,6 +64,7 @@ export default function Registration() {
           <div className="registration-intro">
             <h1>Регистрация</h1>
             <p>Создайте аккаунт для работы с ИТ-заказами.</p>
+            <p>Уже есть аккаунт? <a href="/login">Войти</a></p>
           </div>
           <div className="registration-panel">
             <form onSubmit={register} aria-label="Регистрация" aria-busy={submitting}>
