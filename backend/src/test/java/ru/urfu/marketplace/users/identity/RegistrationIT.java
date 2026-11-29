@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -23,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -65,6 +67,61 @@ class RegistrationIT {
 
     @Autowired
     private EntityManager entities;
+
+    @Autowired
+    private JdbcTemplate database;
+
+    @Test
+    void logsInWithRegisteredCredentialsAndRefreshesOnlyWithRefreshToken() throws Exception {
+        var registration = register(validRequest("\"EXECUTOR\"")).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        var registered = json.readTree(registration.getContentAsByteArray());
+        var login = authenticate("login", Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        var loggedIn = json.readTree(login.getContentAsByteArray());
+        assertThat(loggedIn.path("user")).isEqualTo(registered.path("user"));
+
+        var tokens = loggedIn.path("tokens");
+        authenticate("refresh", Map.of("refreshToken", tokens.path("accessToken").asText()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        authenticate("refresh", Map.of("refreshToken", "invalid"))
+                .andExpect(status().isUnauthorized());
+
+        var refreshed = authenticate("refresh", Map.of("refreshToken", tokens.path("refreshToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andReturn().getResponse();
+        var refreshedTokens = json.readTree(refreshed.getContentAsByteArray());
+        assertThat(refreshedTokens.path("refreshToken")).isNotEqualTo(tokens.path("refreshToken"));
+        var access = SignedJWT.parse(refreshedTokens.path("accessToken").asText());
+        assertToken(UUID.fromString(registered.path("user").path("id").asText()),
+                access, "access", Duration.ofMinutes(15));
+        assertThat(access.getJWTClaimsSet().getStringClaim("role")).isEqualTo("EXECUTOR");
+    }
+
+    @Test
+    void rejectsInvalidCredentialsAndBlocksLoginAndRefreshForBlockedAccount() throws Exception {
+        var registration = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        var registered = json.readTree(registration.getContentAsByteArray());
+        for (var credentials : java.util.List.of(Map.of("email", email, "password", "wrong"),
+                Map.of("email", "unknown@example.test", "password", PASSWORD))) {
+            authenticate("login", credentials)
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                    .andExpect(jsonPath("$.message").value("Неверный email или пароль."))
+                    .andExpect(jsonPath("$.tokens").doesNotExist());
+        }
+
+        database.update("update users set status = 'BLOCKED' where email = ?", email);
+        authenticate("login", Map.of("email", email, "password", PASSWORD))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("USER_BLOCKED"));
+        authenticate("refresh", Map.of("refreshToken", registered.path("tokens").path("refreshToken").asText()))
+                .andExpect(status().isUnauthorized());
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"CUSTOMER", "EXECUTOR"})
@@ -154,6 +211,11 @@ class RegistrationIT {
 
     private ResultActions register(String body) throws Exception {
         return mvc.perform(post("/api/v1/auth/register").contentType(APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions authenticate(String operation, Map<String, String> fields) throws Exception {
+        return mvc.perform(post("/api/v1/auth/" + operation).contentType(APPLICATION_JSON)
+                .content(json.writeValueAsBytes(fields)));
     }
 
     private String validRequest(String role) {

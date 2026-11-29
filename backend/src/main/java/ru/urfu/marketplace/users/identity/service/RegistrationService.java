@@ -46,9 +46,7 @@ public class RegistrationService {
             case EXECUTOR -> profiles.createExecutor(account.getId(), account.getFullName());
         }
 
-        var user = new UserResponse(account.getId(), account.getEmail(), account.getFullName(), account.getPhone(),
-                account.getRole().name(), account.getStatus().name(), account.isEmailConfirmed(), account.getCreatedAt());
-        return new AuthResponse(tokens.issue(account.getId(), role.name()), user);
+        return new AuthResponse(tokens.issue(account.getId(), role.name()), UserResponse.from(account));
     }
 
     private UserAccount createAccount(RegisterRequest request, UserRole role) {
