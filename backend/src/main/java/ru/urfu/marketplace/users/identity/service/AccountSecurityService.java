@@ -1,5 +1,6 @@
 package ru.urfu.marketplace.users.identity.service;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.urfu.marketplace.users.identity.entity.UserStatus;
@@ -31,6 +32,7 @@ public class AccountSecurityService {
         }
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     public void changeStatus(UUID userId, UserStatus status) {
         if (users.updateStatus(userId, status) > 0 && status != UserStatus.ACTIVE) {
             sessions.revokeAll(userId);
