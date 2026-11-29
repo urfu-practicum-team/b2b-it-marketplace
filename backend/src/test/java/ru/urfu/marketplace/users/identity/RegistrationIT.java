@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import ru.urfu.marketplace.users.identity.entity.UserStatus;
 import ru.urfu.marketplace.users.identity.service.AccountSecurityService;
@@ -33,7 +37,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -108,6 +114,23 @@ class RegistrationIT {
     }
 
     @Test
+    void acceptsIssuedAccessTokensAndKeepsReadinessPublic() throws Exception {
+        var registration = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        var registered = json.readTree(registration.getContentAsByteArray());
+
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin")
+                        .header("Authorization", "Bearer " + registered.at("/tokens/accessToken").asText()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mvc.perform(get("/api/v1/admin")
+                        .header("Authorization", "Bearer " + registered.at("/tokens/refreshToken").asText()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
     void rejectsInvalidCredentialsAndBlocksLoginAndRefreshForBlockedAccount() throws Exception {
         var registration = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated())
                 .andReturn().getResponse();
@@ -122,15 +145,42 @@ class RegistrationIT {
         }
 
         UUID userId = UUID.fromString(registered.at("/user/id").asText());
-        accountSecurity.changeStatus(userId, UserStatus.BLOCKED);
+        changeStatusAs("ADMIN", userId, UserStatus.BLOCKED);
         authenticate("login", Map.of("email", email, "password", PASSWORD))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("USER_BLOCKED"));
         authenticate("refresh", Map.of("refreshToken", registered.path("tokens").path("refreshToken").asText()))
                 .andExpect(status().isUnauthorized());
-        accountSecurity.changeStatus(userId, UserStatus.ACTIVE);
+        changeStatusAs("ADMIN", userId, UserStatus.ACTIVE);
         sessionRequest("refresh", registered.path("tokens").path("refreshToken").asText())
                 .andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CUSTOMER", "EXECUTOR"})
+    void regularUsersCannotChangeAccountStatus(String role) throws Exception {
+        var registration = register(validRequest("\"" + role + "\"")).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        UUID userId = UUID.fromString(json.readTree(registration.getContentAsByteArray()).at("/user/id").asText());
+
+        assertThatThrownBy(() -> changeStatusAs(role, userId, UserStatus.BLOCKED))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(entities.createQuery("select u.status from UserAccount u where u.id = :id", UserStatus.class)
+                .setParameter("id", userId)
+                .getSingleResult()).isEqualTo(UserStatus.ACTIVE);
+    }
+
+    private void changeStatusAs(String role, UUID userId, UserStatus status) {
+        var previousContext = SecurityContextHolder.getContext();
+        var testContext = SecurityContextHolder.createEmptyContext();
+        testContext.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                "test-user", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        SecurityContextHolder.setContext(testContext);
+        try {
+            accountSecurity.changeStatus(userId, status);
+        } finally {
+            SecurityContextHolder.setContext(previousContext);
+        }
     }
 
     @Test
