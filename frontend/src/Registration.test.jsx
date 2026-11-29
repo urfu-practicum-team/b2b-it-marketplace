@@ -19,7 +19,7 @@ function fillForm(role) {
   fireEvent.change(screen.getByLabelText('Имя'), { target: { value: 'Анна Смирнова' } })
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'anna@example.test' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'password123' } })
-  fireEvent.click(screen.getByRole('radio', { name: new RegExp(role) }))
+  if (role === 'Заказчик') fireEvent.click(screen.getByRole('radio', { name: /Заказчик/ }))
 }
 
 it.each([
@@ -28,6 +28,8 @@ it.each([
 ])('регистрирует участника с ролью %s', async (role, value) => {
   const request = vi.fn().mockResolvedValue(new Response(null, { status: 201 }))
   openRegistration(request)
+  expect(screen.getAllByRole('radio')[0].value).toBe('EXECUTOR')
+  expect(screen.getAllByRole('radio')[0].checked).toBe(true)
   fillForm(role)
 
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))

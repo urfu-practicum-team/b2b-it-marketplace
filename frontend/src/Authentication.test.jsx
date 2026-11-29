@@ -22,17 +22,25 @@ function submitLogin() {
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 }
 
+function withProfile(auth) {
+  return (path, options) => {
+    if (path === '/api/v1/skills') return Promise.resolve(Response.json([]))
+    if (path === '/api/v1/executors/me') return Promise.resolve(Response.json({ displayName: user.fullName, skills: [] }))
+    return auth(path, options)
+  }
+}
+
 it('сохраняет вход после перезагрузки и проверяет сеанс при восстановлении из истории', async () => {
   window.history.replaceState(null, '', '/login')
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json({ user, tokens }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
-  vi.stubGlobal('fetch', request)
+  vi.stubGlobal('fetch', withProfile(request))
   const login = render(<App />)
 
   submitLogin()
-  expect(await screen.findByRole('heading', { name: user.fullName })).toBeTruthy()
-  expect(screen.getByText('Исполнитель')).toBeTruthy()
+  expect((await screen.findByLabelText('Отображаемое имя')).value).toBe(user.fullName)
+  expect(window.location.pathname).toBe('/profile')
   expect(request).toHaveBeenCalledWith('/api/v1/auth/login', expect.objectContaining({
     body: JSON.stringify({ email: 'anna@example.test', password: 'password' }),
   }))
@@ -40,8 +48,9 @@ it('сохраняет вход после перезагрузки и пров�
 
   login.unmount()
   render(<App />)
-  expect(screen.getByRole('heading', { name: user.fullName })).toBeTruthy()
+  expect((await screen.findByLabelText('Отображаемое имя')).value).toBe(user.fullName)
 
+  fireEvent.click(screen.getByRole('button', { name: /Меню аккаунта/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
   expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
   expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout', expect.objectContaining({
@@ -54,7 +63,20 @@ it('сохраняет вход после перезагрузки и пров�
   await act(async () => {
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   })
-  expect(screen.queryByRole('heading', { name: 'Личный кабинет' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Мой профиль' })).toBeNull()
+})
+
+it.each([
+  ['CUSTOMER', '/profile', 'Мой профиль'],
+  ['ADMIN', '/', 'Личный кабинет'],
+])('направляет пользователя %s после обычного входа на %s', async (role, destination, heading) => {
+  window.history.replaceState(null, '', '/login')
+  vi.stubGlobal('fetch', async path => path.endsWith('/auth/login')
+    ? Response.json({ user: { ...user, role }, tokens }) : Response.json({ company: null }))
+  render(<App />)
+  submitLogin()
+  expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
+  expect(window.location.pathname).toBe(destination)
 })
 
 it.each([
@@ -75,10 +97,11 @@ it('обновляет истёкшую пару при восстановлен
   saveSession(user, { ...tokens, expiresIn: 0 })
   const refreshed = { ...tokens, accessToken: 'new-access', refreshToken: 'new-refresh' }
   const request = vi.fn().mockResolvedValue(Response.json(refreshed))
-  vi.stubGlobal('fetch', request)
+  vi.stubGlobal('fetch', withProfile(request))
   render(<StrictMode><App /></StrictMode>)
 
-  expect(await screen.findByRole('heading', { name: user.fullName })).toBeTruthy()
+  expect((await screen.findByLabelText('Отображаемое имя')).value).toBe(user.fullName)
+  expect(window.location.pathname).toBe('/profile')
   expect(request).toHaveBeenCalledTimes(1)
   expect(request).toHaveBeenCalledWith('/api/v1/auth/refresh', expect.objectContaining({
     body: JSON.stringify({ refreshToken: tokens.refreshToken }),
@@ -123,13 +146,14 @@ it('объясняет отказ браузера сохранить сеанс
   expect(screen.getByRole('heading', { name: 'Вход' })).toBeTruthy()
 })
 
-it('остаётся в кабинете при недоступном сервере и завершает выход при повторе', async () => {
+it('остаётся в профиле при недоступном сервере и завершает выход при повторе', async () => {
   saveSession(user, tokens)
-  vi.stubGlobal('fetch', vi.fn()
+  vi.stubGlobal('fetch', withProfile(vi.fn()
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 })))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))))
   render(<App />)
 
+  fireEvent.click(screen.getByRole('button', { name: /Меню аккаунта/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
   expect((await screen.findByRole('alert')).textContent).toMatch(/Не удалось завершить сеанс на сервере/)
   expect(readSession()).toMatchObject({ user, tokens })
@@ -146,9 +170,10 @@ it('показывает экран входа после серверного �
       throw new DOMException('Storage disabled', 'SecurityError')
     })
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+  vi.stubGlobal('fetch', withProfile(vi.fn().mockResolvedValue(new Response(null, { status: 204 }))))
   const page = render(<App />)
 
+  fireEvent.click(screen.getByRole('button', { name: /Меню аккаунта/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
   expect((await screen.findByRole('alert')).textContent).toMatch(/Браузер не удалил данные сеанса/)
   await act(async () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))

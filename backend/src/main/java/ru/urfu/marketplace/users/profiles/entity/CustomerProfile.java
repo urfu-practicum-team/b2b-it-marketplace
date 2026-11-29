@@ -4,6 +4,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import ru.urfu.marketplace.users.profiles.dto.CompanyInput;
+import ru.urfu.marketplace.users.profiles.dto.CustomerProfileResponse;
+import ru.urfu.marketplace.users.profiles.dto.CustomerProfileUpdate;
 
 import java.util.UUID;
 
@@ -14,6 +17,8 @@ public class CustomerProfile {
     @Id
     @Column(name = "user_id")
     private UUID userId;
+
+    private String jobTitle;
 
     @Column(name = "company_name", length = 255)
     private String companyName;
@@ -36,5 +41,19 @@ public class CustomerProfile {
         this.companyInn = companyInn;
         this.companyWebsite = companyWebsite;
         this.companyDescription = companyDescription;
+    }
+
+    public void update(CustomerProfileUpdate update) {
+        jobTitle = update.jobTitle();
+        var company = update.company();
+        companyName = company == null ? null : company.name();
+        companyInn = company == null ? null : company.inn();
+        companyWebsite = company == null ? null : company.website();
+        companyDescription = company == null ? null : company.description();
+    }
+
+    public CustomerProfileResponse toResponse() {
+        var company = companyName == null ? null : new CompanyInput(companyName, companyInn, companyWebsite, companyDescription);
+        return new CustomerProfileResponse(userId, jobTitle, company);
     }
 }
