@@ -8,7 +8,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.jdbc.core.JdbcTemplate;
+import ru.urfu.marketplace.users.identity.entity.UserStatus;
+import ru.urfu.marketplace.users.identity.service.AccountSecurityService;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -70,7 +71,7 @@ class RegistrationIT {
     private EntityManager entities;
 
     @Autowired
-    private JdbcTemplate database;
+    private AccountSecurityService accountSecurity;
 
     @Test
     void logsInWithRegisteredCredentialsAndRefreshesOnlyWithRefreshToken() throws Exception {
@@ -120,13 +121,14 @@ class RegistrationIT {
                     .andExpect(jsonPath("$.tokens").doesNotExist());
         }
 
-        database.update("update users set status = 'BLOCKED' where email = ?", email);
+        UUID userId = UUID.fromString(registered.at("/user/id").asText());
+        accountSecurity.changeStatus(userId, UserStatus.BLOCKED);
         authenticate("login", Map.of("email", email, "password", PASSWORD))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("USER_BLOCKED"));
         authenticate("refresh", Map.of("refreshToken", registered.path("tokens").path("refreshToken").asText()))
                 .andExpect(status().isUnauthorized());
-        database.update("update users set status = 'ACTIVE' where email = ?", email);
+        accountSecurity.changeStatus(userId, UserStatus.ACTIVE);
         sessionRequest("refresh", registered.path("tokens").path("refreshToken").asText())
                 .andExpect(status().isUnauthorized());
     }
@@ -146,10 +148,13 @@ class RegistrationIT {
 
     @Test
     void changingPasswordRevokesEverySession() throws Exception {
-        String registration = registrationRefreshToken();
+        var registered = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated());
+        String registration = refreshToken(registered, "/tokens/refreshToken");
+        var body = json.readTree(registered.andReturn().getResponse().getContentAsByteArray());
+        UUID userId = UUID.fromString(body.at("/user/id").asText());
         String login = loginRefreshToken();
 
-        database.update("update users set password_hash = ? where email = ?", passwords.encode("new password"), email);
+        accountSecurity.replacePasswordHash(userId, passwords.encode("new password"));
 
         sessionRequest("refresh", registration).andExpect(status().isUnauthorized());
         sessionRequest("refresh", login).andExpect(status().isUnauthorized());

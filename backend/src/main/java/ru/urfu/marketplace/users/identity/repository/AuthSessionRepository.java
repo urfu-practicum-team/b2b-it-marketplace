@@ -23,6 +23,10 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
     void revoke(UUID sessionId, UUID userId);
 
     @Modifying
+    @Query("delete from AuthSession session where session.userId = :userId")
+    void revokeAll(UUID userId);
+
+    @Modifying
     @Query("delete from AuthSession session where session.userId = :userId and session.expiresAt <= :now")
     void deleteExpired(UUID userId, Instant now);
 }
