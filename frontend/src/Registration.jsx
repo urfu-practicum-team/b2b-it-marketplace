@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { requestAuth, saveSession } from './auth.js'
 import './registration.css'
 
 export default function Registration() {
@@ -24,7 +25,14 @@ export default function Registration() {
       })
 
       if (response.status === 201) {
-        setAccount({ email: fields.email, role: fields.role })
+        const result = await response.json().catch(() => null)
+        const canUseSession = result?.user?.id && result.tokens?.accessToken && result.tokens?.refreshToken &&
+          Number.isFinite(result.tokens.expiresIn)
+        const saved = canUseSession && saveSession(result.user, result.tokens).saved
+        if (!saved && result?.tokens?.refreshToken) {
+          void requestAuth('logout', { refreshToken: result.tokens.refreshToken }).catch(() => {})
+        }
+        setAccount({ email: fields.email, role: fields.role, saved })
         return
       }
 
@@ -56,8 +64,10 @@ export default function Registration() {
             <div><dt>Email</dt><dd>{account.email}</dd></div>
             <div><dt>Тип аккаунта</dt><dd>{account.role === 'CUSTOMER' ? 'Заказчик' : 'Исполнитель'}</dd></div>
           </dl>
-          <p><a href="/login">Войти</a></p>
-          <a href="/">На главную</a>
+          {!account.saved && <p className="registration-error" role="alert">Для доступа к профилю войдите в аккаунт.</p>}
+          <a className="registration-next" href={account.saved ? '/profile' : '/login'}>
+            {account.saved ? 'Перейти в профиль' : 'Войти'}
+          </a>
         </main>
       ) : (
         <main className="registration-main">

@@ -272,6 +272,17 @@
 .registration-success dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
 .registration-success a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
 .registration-success p { margin-bottom: 0.75rem; }
+.registration-success .registration-next {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: .625rem 1rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--surface);
+  text-decoration: none;
+}
+.registration-success .registration-next:hover { background: #57273f; }
 
 .registration button {
   justify-self: start;

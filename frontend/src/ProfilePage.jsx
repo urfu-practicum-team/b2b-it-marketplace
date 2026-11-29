@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CustomerForm, ExecutorForm, SkillsForm, availability } from './ProfileForms.jsx'
 import { SkillTag } from './SkillTags.jsx'
+import Portfolio from './Portfolio.jsx'
 import './profile.css'
 
 export default function ProfilePage({ session, executorId, expired, refreshError, retryRefresh, notice }) {
@@ -72,6 +73,8 @@ export default function ProfilePage({ session, executorId, expired, refreshError
             <p className="registration-error" role="alert">{error}</p>
             <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1) }}>Повторить загрузку</button>
           </> : !expired && <p role="status">Загружаем профиль…</p>}
+          {loaded && (executorId || executor) && <Portfolio initialItems={loaded.profile.portfolio || []}
+            token={token} editable={executor && !executorId} />}
         </div>
       </main>
   )
@@ -95,14 +98,14 @@ function ShareLink({ id }) {
   }
   return <div className="profile-share">
     <button type="button" className="account-logout copy-link" aria-label="Скопировать ссылку на профиль" onClick={copy}>
-      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden="true" width="18" height="18" viewBox="2 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         {status === 'copied' ? <path d="m5 12 4 4 10-10" /> : <>
           <rect x="8" y="8" width="12" height="13" rx="2" />
           <path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
         </>}
       </svg>
     </button>
-    <span className="copy-tooltip" aria-hidden="true">{status === 'copied' ? 'Скопировано' : 'Скопировать ссылку на профиль'}</span>
+    <span className="copy-tooltip" data-visible={status === 'copied'} aria-hidden="true">{status === 'copied' ? 'Ссылка скопирована' : 'Скопировать ссылку на профиль'}</span>
     <span role="status" className="visually-hidden">{status === 'copied' ? 'Ссылка скопирована.' : ''}</span>
     {status === 'manual' && <div className="registration-field">
       <label htmlFor="share-url">Скопируйте ссылку вручную</label>

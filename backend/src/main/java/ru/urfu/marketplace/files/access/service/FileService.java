@@ -1,0 +1,120 @@
+package ru.urfu.marketplace.files.access.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import ru.urfu.marketplace.files.access.dto.FileMeta;
+import ru.urfu.marketplace.files.access.entity.StoredFile;
+import ru.urfu.marketplace.files.access.repository.StoredFileRepository;
+import ru.urfu.marketplace.files.storage.FileStorage;
+
+import java.io.IOException;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class FileService {
+    private static final Logger log = LoggerFactory.getLogger(FileService.class);
+    private final StoredFileRepository files;
+    private final FileStorage storage;
+    private final List<FileAccessPolicy> accessPolicies;
+
+    public FileService(StoredFileRepository files, FileStorage storage,
+                       List<FileAccessPolicy> accessPolicies) {
+        this.files = files;
+        this.storage = storage;
+        this.accessPolicies = accessPolicies;
+    }
+
+    @Transactional
+    public FileMeta upload(UUID owner, MultipartFile upload, String purpose) throws IOException {
+        if (!"PORTFOLIO".equals(purpose) || upload.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String name = upload.getOriginalFilename();
+        name = name == null ? "" : name.replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1);
+        if (name.isBlank() || name.length() > 255 || name.chars().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String type = upload.getContentType();
+        if (type == null || type.length() > 127) {
+            type = MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        }
+        UUID id = UUID.randomUUID();
+        String key = "works/" + id;
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        try (var input = new DigestInputStream(upload.getInputStream(), digest)) {
+            long size = storage.write(key, input);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        try {
+                            storage.delete(key);
+                        } catch (IOException error) {
+                            log.error("Could not remove rolled-back upload {}", id, error);
+                        }
+                    }
+                }
+            });
+            return files.save(new StoredFile(id, owner, key, name, type, size, HexFormat.of().formatHex(digest.digest()))).metadata();
+        } catch (IOException error) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Не удалось сохранить файл.", error);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public FileDownload download(UUID user, UUID id) {
+        var file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var meta = file.metadata();
+        var context = new FileAccessContext(id, file.ownerId(), meta.purpose(), file.portfolioItemId());
+        if (!file.isPortfolio() || (!user.equals(file.ownerId()) && accessPolicies.stream().noneMatch(p -> p.canRead(user, context)))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        var content = storage.read(file.storageKey()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return new FileDownload(meta.originalName(), content);
+    }
+
+    public List<FileMeta> replaceAttachments(UUID owner, UUID itemId, List<UUID> ids) {
+        var requested = new HashSet<>(ids);
+        var locked = files.lockAttachments(itemId, requested);
+        var selected = locked.stream().filter(f -> requested.contains(f.id())).toList();
+        if (selected.size() != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        for (var file : selected) {
+            if (!file.isPortfolio() || !owner.equals(file.ownerId())
+                    || file.portfolioItemId() != null && !itemId.equals(file.portfolioItemId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            }
+        }
+        locked.forEach(f -> f.attach(requested.contains(f.id()) ? itemId : null));
+        return selected.stream().map(StoredFile::metadata).toList();
+    }
+
+    public Map<UUID, List<FileMeta>> attachments(Collection<UUID> items) {
+        return files.findByPortfolioItemIdInAndPurposeOrderByCreatedAtAscIdAsc(items, "PORTFOLIO").stream()
+                .collect(Collectors.groupingBy(StoredFile::portfolioItemId, Collectors.mapping(StoredFile::metadata, Collectors.toList())));
+    }
+}

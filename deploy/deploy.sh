@@ -91,6 +91,7 @@ server {
     listen 80;
     root /srv/releases/$RELEASE_SHA;
     location /api/ {
+        client_max_body_size 11m;
         resolver 127.0.0.11 valid=10s;
         set \$spring $service:8080;
         proxy_pass http://\$spring;
