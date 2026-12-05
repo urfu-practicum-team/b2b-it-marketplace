@@ -31,8 +31,18 @@
     <form id="publish">
       <label for="name">Название задания</label>
       <input id="name" name="name" required placeholder="Например, подключить склад к интернет-магазину">
-      <label for="description">Описание результата</label>
-      <textarea id="description" name="description" required rows="3" placeholder="Что должно заработать после завершения проекта?"></textarea>
+      <label for="description">Описание задания</label>
+      <textarea id="description" name="description" required rows="3" placeholder="Что нужно сделать и какой результат вы ожидаете?"></textarea>
+      <label for="category">Категория</label>
+      <select id="category" name="category" required>
+        <option value="">Выберите категорию</option>
+        <option>Разработка сайтов</option>
+        <option>Интеграции и автоматизация</option>
+        <option>Данные и аналитика</option>
+        <option>Инфраструктура</option>
+        <option>Тестирование</option>
+        <option>Другое</option>
+      </select>
       <div class="pair">
         <div><label for="budget">Бюджет, ₽</label><input id="budget" name="budget" type="number" min="0.01" step="0.01" required></div>
         <div><label for="due">Срок выполнения</label><input id="due" name="due" type="date" required></div>

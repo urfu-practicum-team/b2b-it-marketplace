@@ -65,7 +65,7 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
-Статусы остальных сущностей: заказ — `DRAFT → PUBLISHED → IN_PROGRESS → COMPLETED` (а также `CANCELLED`, `BLOCKED`); отклик — `PENDING → ACCEPTED | REJECTED | WITHDRAWN`; спор — `OPEN → IN_REVIEW → RESOLVED`; заявка на верификацию — `PENDING → APPROVED | REJECTED`.
+Заказ проходит статусы `PUBLISHED → IN_PROGRESS → COMPLETED`. Также возможны `CANCELLED` и `BLOCKED`. Статусы отклика — `PENDING → ACCEPTED | REJECTED | WITHDRAWN`, спора — `OPEN → IN_REVIEW → RESOLVED`, заявки на верификацию — `PENDING → APPROVED | REJECTED`.
 
 ## 3. Сквозные сценарии
 
@@ -78,7 +78,8 @@ sequenceDiagram
     participant API as Платформа (API)
     participant P as ЮKassa / Тинькофф
 
-    C->>API: POST /orders, затем /orders/{id}/publish
+    C->>API: POST /orders
+    API-->>C: Order (PUBLISHED)
     E->>API: POST /orders/{id}/proposals (нужна верификация)
     C->>API: POST /proposals/{id}/accept
     API-->>C: Deal (PENDING_FUNDING), комиссия зафиксирована
@@ -184,13 +185,14 @@ sequenceDiagram
 
 ### Создание заказа
 
-`POST /orders` (создаётся `DRAFT`, затем `POST /orders/{id}/publish`)
+`POST /orders` публикует задание и возвращает `201 Created`. Если соединение оборвалось до получения ответа, задание уже могло сохраниться.
 
 ```json
 {
   "title": "Доработка REST API на Spring Boot",
   "description": "Нужно добавить эндпоинты и покрыть тестами.",
-  "category": "Backend",
+  "category": "Интеграции и автоматизация",
+  "acceptanceCriteria": "Тестовый заказ из магазина появляется в складской системе.",
   "skillIds": [1, 2],
   "budgetMin": 80000.00,
   "budgetMax": 120000.00,
@@ -298,11 +300,10 @@ sequenceDiagram
 | Метод | Путь | Доступ | Назначение |
 |---|---|---|---|
 | `GET` | `/orders` | любой авторизованный | Лента опубликованных заказов |
-| `POST` | `/orders` | CUSTOMER | Создать заказ (черновик) |
+| `POST` | `/orders` | CUSTOMER | Опубликовать заказ |
 | `GET` | `/orders/my` | CUSTOMER | Мои заказы |
-| `GET` | `/orders/{orderId}` | любой (черновик — владелец) | Карточка заказа |
+| `GET` | `/orders/{orderId}` | любой для опубликованного заказа | Карточка заказа |
 | `PUT` | `/orders/{orderId}` | CUSTOMER (владелец) | Изменить заказ |
-| `POST` | `/orders/{orderId}/publish` | CUSTOMER (владелец) | Опубликовать заказ |
 | `POST` | `/orders/{orderId}/cancel` | CUSTOMER (владелец) | Отменить заказ |
 
 **Deals**

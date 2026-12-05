@@ -540,8 +540,8 @@ paths:
               schema: { $ref: '#/components/schemas/OrderPage' }
     post:
       tags: [Orders]
-      summary: Создать заказ (черновик)
-      description: Роль `CUSTOMER`. Заказ создаётся в статусе `DRAFT`, публикуется отдельным вызовом.
+      summary: Опубликовать задание
+      description: Заказчик создаёт задание сразу в статусе `PUBLISHED`.
       requestBody:
         required: true
         content:
@@ -577,7 +577,7 @@ paths:
     get:
       tags: [Orders]
       summary: Карточка заказа
-      description: Черновики и заблокированные заказы видны только владельцу и администратору.
+      description: Заблокированные заказы видны только владельцу и администратору.
       responses:
         '200':
           description: OK
@@ -588,7 +588,7 @@ paths:
     put:
       tags: [Orders]
       summary: Изменить заказ
-      description: Владелец. Допустимо в статусах `DRAFT` и `PUBLISHED` (пока нет сделки).
+      description: Владелец. Допустимо в статусе `PUBLISHED`, пока нет сделки.
       requestBody:
         required: true
         content:
@@ -601,21 +601,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Order' }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-  /orders/{orderId}/publish:
-    post:
-      tags: [Orders]
-      summary: Опубликовать заказ
-      description: Владелец. `DRAFT → PUBLISHED`.
-      parameters:
-        - { $ref: '#/components/parameters/OrderId' }
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Order' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
   /orders/{orderId}/cancel:
@@ -1541,7 +1526,7 @@ components:
     FilePurpose:
       type: string
       enum: [AVATAR, PASSPORT, INN_DOC, PORTFOLIO, DELIVERABLE, CHAT_ATTACHMENT]
-    OrderStatus: { type: string, enum: [DRAFT, PUBLISHED, IN_PROGRESS, COMPLETED, CANCELLED, BLOCKED] }
+    OrderStatus: { type: string, enum: [PUBLISHED, IN_PROGRESS, COMPLETED, CANCELLED, BLOCKED] }
     ProposalStatus: { type: string, enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN] }
     DealStatus:
       type: string
@@ -1791,15 +1776,16 @@ components:
     # ----------------------------------------------------------- orders
     OrderInput:
       type: object
-      required: [title, description, category]
+      required: [title, description, category, budgetMin, deadlineAt, acceptanceCriteria]
       properties:
         title: { type: string, maxLength: 200 }
         description: { type: string }
-        category: { type: string, maxLength: 64, example: Backend }
+        category: { type: string, enum: [Разработка сайтов, Интеграции и автоматизация, Данные и аналитика, Инфраструктура, Тестирование, Другое] }
         skillIds: { type: array, items: { type: integer } }
-        budgetMin: { $ref: '#/components/schemas/Money' }
+        budgetMin: { type: number, minimum: 0.01, maximum: 999999999999.99, multipleOf: 0.01 }
         budgetMax: { $ref: '#/components/schemas/Money' }
-        deadlineAt: { type: string, format: date }
+        deadlineAt: { type: string, format: date, description: Будущая дата выполнения }
+        acceptanceCriteria: { type: string, minLength: 1 }
         ndaRequired: { type: boolean, default: false }
     Order:
       type: object
@@ -1815,6 +1801,7 @@ components:
         description: { type: string }
         category: { type: string }
         skills: { type: array, items: { $ref: '#/components/schemas/Skill' } }
+        acceptanceCriteria: { type: string }
         budgetMin: { type: number, nullable: true }
         budgetMax: { type: number, nullable: true }
         deadlineAt: { type: string, format: date, nullable: true }

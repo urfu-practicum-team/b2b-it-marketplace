@@ -5,6 +5,7 @@ import Registration from './Registration.jsx'
 import ProfilePage from './ProfilePage.jsx'
 import AccountHeader from './AccountHeader.jsx'
 import ExecutorCatalog from './ExecutorCatalog.jsx'
+import OrderPublication from './OrderPublication.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
 
@@ -26,8 +27,10 @@ export default function App() {
   const executorId = /^\/executors\/([^/]+)\/?$/.exec(path)?.[1]
   const catalogPath = /^\/executors\/?$/.test(path)
   const showCatalog = catalogPath && session?.user.role === 'CUSTOMER'
-  const protectedPath = ownProfile || Boolean(executorId) || catalogPath
-  const redirectToProfile = hasProfile(session?.user) && !(ownProfile || executorId || showCatalog) && !expired
+  const publicationPath = /^\/orders\/new\/?$/.test(path)
+  const showPublication = publicationPath && session?.user.role === 'CUSTOMER'
+  const protectedPath = ownProfile || Boolean(executorId) || catalogPath || publicationPath
+  const redirectToProfile = hasProfile(session?.user) && !(ownProfile || executorId || showCatalog || showPublication) && !expired
 
   useEffect(() => {
     if (redirectToProfile) {
@@ -112,7 +115,7 @@ export default function App() {
     setSession(updated)
     setNow(Date.now())
     setRefreshError(false)
-    const destination = executorId || (catalogPath && updated.user.role === 'CUSTOMER') ? path : hasProfile(updated.user) ? '/profile' : '/'
+    const destination = executorId || ((catalogPath || publicationPath) && updated.user.role === 'CUSTOMER') ? path : hasProfile(updated.user) ? '/profile' : '/'
     if (destination !== path) {
       window.history.replaceState(null, '', destination)
       setPath(destination)
@@ -157,7 +160,9 @@ export default function App() {
     return (
       <div className="registration">
         <AccountHeader user={session.user} path={path} logout={logout} loggingOut={loggingOut} />
-        {showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
+        {showPublication ? <OrderPublication key={session.user.id} token={expired ? null : session.tokens.accessToken}
+          refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
+          : showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showProfile ? <ProfilePage key={JSON.stringify([session.user.id, executorId])}
           session={session} executorId={executorId} expired={expired} refreshError={refreshError}

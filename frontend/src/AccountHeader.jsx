@@ -32,6 +32,7 @@ export default function AccountHeader({ user, logout, loggingOut, path }) {
         <span>{user.fullName}</span>
       </button>
       {open && <nav id="account-navigation" aria-label="Аккаунт" className="account-navigation">
+        {user.role === 'CUSTOMER' && <a href="/orders/new" aria-current={/^\/orders\/new\/?$/.test(path) ? 'page' : undefined}>Новое задание</a>}
         {user.role === 'CUSTOMER' && <a href="/executors" aria-current={/^\/executors\/?$/.test(path) ? 'page' : undefined}>Поиск исполнителей</a>}
         {['CUSTOMER', 'EXECUTOR'].includes(user.role) && <a href="/profile" aria-current={/^\/profile\/?$/.test(path) ? 'page' : undefined}>Мой профиль</a>}
         <button type="button" onClick={logout} disabled={loggingOut}>{loggingOut ? 'Выходим…' : 'Выйти'}</button>

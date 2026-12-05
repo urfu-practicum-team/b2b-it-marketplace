@@ -1,0 +1,85 @@
+.order-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.125rem 1rem;
+}
+
+.order-fields .registration-field { grid-column: 1 / -1; }
+.order-fields .order-budget, .order-fields .order-deadlineAt { grid-column: span 1; }
+.order-fields input { min-width: 0; font-variant-numeric: tabular-nums; }
+.order-fields select, .order-fields textarea {
+  width: 100%;
+  resize: vertical;
+  padding: .5rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.order-fields select { min-height: 2.75rem; }
+.order-fields :is(select, textarea)[aria-invalid="true"] { border-color: var(--error); }
+.order-publication button[type="submit"] { justify-self: end; }
+.order-publication section { min-width: 0; overflow-wrap: anywhere; }
+.publication-success { overflow-wrap: anywhere; }
+.publication-success h1 { font-size: clamp(1.625rem, 4vw, 2rem); }
+.publication-success p { margin-block: .75rem 1.25rem; }
+.deadline-picker { position: relative; min-width: 0; }
+.registration .deadline-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  margin: 0;
+  padding: .5rem .75rem;
+  border-color: var(--line);
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.registration .deadline-trigger:hover:not(:disabled) { background: var(--paper); border-color: var(--accent); }
+.registration .deadline-trigger[aria-invalid="true"] { border-color: var(--error); }
+.deadline-icon {
+  display: inline-block;
+  width: 1.05rem;
+  height: 1rem;
+  border: 1.5px solid var(--muted);
+  border-radius: 3px;
+}
+.deadline-icon::before { content: ''; display: block; margin-top: 3px; border-top: 1.5px solid var(--muted); }
+.deadline-calendar {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + .375rem);
+  right: 0;
+  width: 19rem;
+  max-width: calc(100vw - 2rem);
+  padding: .625rem;
+  border: 1px solid var(--line);
+  border-radius: .625rem;
+  background: var(--surface);
+  box-shadow: 0 .375rem 1rem rgb(40 35 41 / 12%);
+  font-variant-numeric: tabular-nums;
+}
+.deadline-toolbar { display: flex; align-items: center; justify-content: space-between; }
+.deadline-toolbar strong::first-letter { text-transform: uppercase; }
+.deadline-calendar table { width: 100%; table-layout: fixed; border-spacing: 0 .125rem; text-align: center; }
+.deadline-calendar th { font-size: .8125rem; color: var(--muted); font-weight: 500; }
+.deadline-calendar td { padding: 0; }
+.registration .deadline-calendar button {
+  width: 100%; min-height: 2.25rem; margin: 0; padding: 0;
+  border: 1px solid transparent; border-radius: .375rem;
+  color: var(--ink); background: transparent; font: inherit;
+}
+.registration .deadline-toolbar button { width: 2.5rem; font-size: 1.5rem; color: var(--accent); }
+.registration .deadline-calendar button:hover:not(:disabled) { background: var(--paper); color: var(--accent); }
+.registration .deadline-calendar button:focus-visible { outline-offset: -2px; }
+.registration .deadline-calendar [aria-selected="true"] button { border-color: var(--accent); background: var(--paper); color: var(--accent); font-weight: 700; }
+.registration .deadline-calendar button:disabled { opacity: .48; cursor: default; }
+@media (max-width: 40rem) {
+  .order-fields { grid-template-columns: minmax(0, 1fr); }
+  .order-publication button[type="submit"] { width: 100%; }
+  .deadline-calendar { position: static; width: 100%; max-width: 21rem; margin-top: .375rem; box-shadow: none; }
+}

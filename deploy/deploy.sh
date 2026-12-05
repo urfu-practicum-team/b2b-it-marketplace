@@ -97,6 +97,7 @@ server {
         proxy_pass http://\$spring;
     }
     location / { try_files \$uri \$uri/ /index.html; }
+    location = /index.html { add_header Cache-Control "no-cache"; }
 }
 EOF
 old_workers=$(workers)
