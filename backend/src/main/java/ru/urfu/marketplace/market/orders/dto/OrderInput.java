@@ -9,8 +9,7 @@ public record OrderInput(
         @NotBlank(message = "Введите название задания.") @Size(max = 200, message = "Максимум 200 символов.") String title,
         @NotBlank(message = "Опишите результат.") String description,
         @NotBlank(message = "Укажите категорию.")
-        @Pattern(regexp = "Разработка сайтов|Интеграции и автоматизация|Данные и аналитика|Инфраструктура|Тестирование|Другое",
-                message = "Выберите категорию из списка.") String category,
+        @Size(max = 64) String category,
         @NotBlank(message = "Укажите условия приёмки.") String acceptanceCriteria,
         @NotNull(message = "Укажите бюджет.") @Positive(message = "Бюджет должен быть положительным.")
         @Digits(integer = 12, fraction = 2, message = "Укажите сумму с точностью до копейки в пределах 12 целых цифр.") BigDecimal budgetMin,

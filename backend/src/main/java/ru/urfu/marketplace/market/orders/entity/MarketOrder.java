@@ -34,6 +34,7 @@ public class MarketOrder {
     private Instant updatedAt;
     private Instant publishedAt;
     @ElementCollection
+    @org.hibernate.annotations.BatchSize(size = 100)
     @CollectionTable(name = "order_skills", joinColumns = @JoinColumn(name = "order_id"))
     @Column(name = "skill_id")
     private Set<Short> skillIds = new HashSet<>();
@@ -42,6 +43,13 @@ public class MarketOrder {
 
     public MarketOrder(UUID customerId, OrderInput input) {
         this.customerId = customerId;
+        createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        publishedAt = createdAt;
+        status = "PUBLISHED";
+        update(input);
+    }
+
+    public void update(OrderInput input) {
         title = input.title().strip();
         description = input.description().strip();
         category = input.category().strip();
@@ -50,19 +58,30 @@ public class MarketOrder {
         budgetMax = input.budgetMax();
         deadlineAt = input.deadlineAt();
         ndaRequired = input.ndaRequired();
-        status = "PUBLISHED";
-        createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        updatedAt = createdAt;
-        publishedAt = createdAt;
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        skillIds.clear();
         if (input.skillIds() != null) {
             skillIds.addAll(input.skillIds());
         }
     }
 
+    public void cancel() {
+        status = "CANCELLED";
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public Instant getCreatedAt() { return createdAt; }
+    public UUID getCustomerId() { return customerId; }
+    public String getStatus() { return status; }
+    public String getCategory() { return category; }
+
+    public boolean isPublished() { return "PUBLISHED".equals(status); }
+
     public OrderResponse response(List<SkillResponse> skills) {
         return new OrderResponse(id, new OrderCustomer(customerId), title, description, category, acceptanceCriteria, budgetMin, budgetMax,
                 deadlineAt, ndaRequired, status, publishedAt, createdAt,
-                skills.stream().filter(skill -> skillIds.contains(skill.id())).toList());
+                skills.stream().filter(skill -> skillIds.contains(skill.id())).toList(),
+                isPublished(), isPublished());
     }
 
     public boolean hasSkills() {

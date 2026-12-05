@@ -561,6 +561,10 @@ paths:
       summary: Мои заказы
       description: Роль `CUSTOMER`.
       parameters:
+        - name: focusId
+          in: query
+          description: Вернуть страницу со своим заданием в обычной сортировке. Заменяет параметр page и учитывает status и size.
+          schema: { type: string, format: uuid }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
         - { $ref: '#/components/parameters/Page' }
         - { $ref: '#/components/parameters/Size' }
@@ -571,6 +575,21 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OrderPage' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /orders/my/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Получить своё задание для редактирования
+      parameters:
+        - { $ref: '#/components/parameters/OrderId' }
+      responses:
+        '200':
+          description: Задание владельца
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /orders/{orderId}:
     parameters:
       - { $ref: '#/components/parameters/OrderId' }
@@ -588,7 +607,7 @@ paths:
     put:
       tags: [Orders]
       summary: Изменить заказ
-      description: Владелец. Допустимо в статусе `PUBLISHED`, пока нет сделки.
+      description: Владелец. Допустимо в статусе `PUBLISHED`, пока нет сделки. При изменении задания можно сохранить его прежнюю категорию.
       requestBody:
         required: true
         content:
@@ -607,7 +626,7 @@ paths:
     post:
       tags: [Orders]
       summary: Отменить заказ
-      description: Владелец. Невозможно, если есть активная сделка — тогда отменяется сделка.
+      description: Владелец снимает опубликованное задание, если нет активной сделки. Статус меняется на `CANCELLED`.
       parameters:
         - { $ref: '#/components/parameters/OrderId' }
       responses:
@@ -1802,6 +1821,8 @@ components:
         category: { type: string }
         skills: { type: array, items: { $ref: '#/components/schemas/Skill' } }
         acceptanceCriteria: { type: string }
+        canEdit: { type: boolean, description: Владелец может изменить задание }
+        canCancel: { type: boolean, description: Владелец может снять задание с публикации }
         budgetMin: { type: number, nullable: true }
         budgetMax: { type: number, nullable: true }
         deadlineAt: { type: string, format: date, nullable: true }

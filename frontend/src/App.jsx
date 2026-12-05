@@ -5,7 +5,8 @@ import Registration from './Registration.jsx'
 import ProfilePage from './ProfilePage.jsx'
 import AccountHeader from './AccountHeader.jsx'
 import ExecutorCatalog from './ExecutorCatalog.jsx'
-import OrderPublication from './OrderPublication.jsx'
+import OrderPublication, { EditOrder } from './OrderPublication.jsx'
+import MyOrders from './MyOrders.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
 
@@ -22,12 +23,15 @@ export default function App() {
   const [refreshError, setRefreshError] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const [orderNotice, setOrderNotice] = useState(null)
   const expired = session !== null && now >= session.expiresAt
   const ownProfile = /^\/profile\/?$/.test(path)
   const executorId = /^\/executors\/([^/]+)\/?$/.exec(path)?.[1]
   const catalogPath = /^\/executors\/?$/.test(path)
   const showCatalog = catalogPath && session?.user.role === 'CUSTOMER'
-  const publicationPath = /^\/orders\/new\/?$/.test(path)
+  const myOrders = /^\/orders\/my\/?$/.test(path)
+  const editId = /^\/orders\/([^/]+)\/edit\/?$/.exec(path)?.[1]
+  const publicationPath = /^\/orders\/new\/?$/.test(path) || myOrders || Boolean(editId)
   const showPublication = publicationPath && session?.user.role === 'CUSTOMER'
   const protectedPath = ownProfile || Boolean(executorId) || catalogPath || publicationPath
   const redirectToProfile = hasProfile(session?.user) && !(ownProfile || executorId || showCatalog || showPublication) && !expired
@@ -42,6 +46,7 @@ export default function App() {
   useEffect(() => {
     discardLegacySession()
     function recheck() {
+      setOrderNotice(null)
       clearSession()
       setSession(null)
       setChecking(true)
@@ -157,10 +162,17 @@ export default function App() {
 
   if (session) {
     const showProfile = executorId || hasProfile(session.user)
+    const OrderScreen = myOrders ? MyOrders : editId ? EditOrder : OrderPublication
     return (
       <div className="registration">
         <AccountHeader user={session.user} path={path} logout={logout} loggingOut={loggingOut} />
-        {showPublication ? <OrderPublication key={session.user.id} token={expired ? null : session.tokens.accessToken}
+        {showPublication ? <OrderScreen key={session.user.id + path} orderId={editId} token={expired ? null : session.tokens.accessToken}
+          savedNotice={orderNotice?.userId === session.user.id ? orderNotice : null} consumeNotice={() => setOrderNotice(null)}
+          onSaved={saved => {
+            setOrderNotice({ ...saved, userId: session.user.id })
+            window.history.replaceState(null, '', '/orders/my')
+            setPath('/orders/my')
+          }}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />

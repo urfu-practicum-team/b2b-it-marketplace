@@ -16,12 +16,15 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static ru.urfu.marketplace.users.identity.AuthTestRequests.authPost;
 
@@ -82,6 +85,122 @@ class OrderPublicationIT {
 
     private int count() {
         return db.queryForObject("select count(*) from orders", Integer.class);
+    }
+
+    @Test
+    void locatesTheActualPageOfAnOwnedOrderWithoutReorderingIt() throws Exception {
+        String customer = account("CUSTOMER");
+        var older = publish(customer, orderInput());
+        var newer = publish(customer, orderInput());
+        var read = "/api/v1/orders/my?size=1";
+        mvc.perform(get(read).header("Authorization", customer)).andExpect(jsonPath("$.items[0].id").value(newer.toString()));
+        mvc.perform(get(read + "&focusId=" + older).header("Authorization", customer))
+                .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(older.toString()));
+        mvc.perform(get(read + "&focusId=" + older).header("Authorization", account("CUSTOMER"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void managesOwnOrdersAndKeepsCancelledOrdersInHistory() throws Exception {
+        String customer = account("CUSTOMER");
+        String stranger = account("CUSTOMER");
+        String executor = account("EXECUTOR");
+        var input = orderInput();
+        input.put("skillIds", List.of(1, 2));
+        var id = publish(customer, input);
+        String path = "/api/v1/orders/" + id;
+        var changed = new HashMap<>(input);
+        changed.put("title", "Новое название");
+        changed.put("skillIds", List.of(2, 3));
+        for (String user : List.of(executor, stranger)) {
+            edit(path, user, changed).andExpect(status().isForbidden());
+            mvc.perform(post(path + "/cancel").header("Authorization", user)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/orders/my/" + id).header("Authorization", user)).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/v1/orders/my").header("Authorization", stranger)).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/v1/orders/my").header("Authorization", executor)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/orders/my/" + id).header("Authorization", customer))
+                .andExpect(jsonPath("$.title").value(input.get("title"))).andExpect(jsonPath("$.canEdit").value(true))
+                .andExpect(jsonPath("$.skills.length()").value(2));
+        changed.put("skillIds", List.of(32000));
+        edit(path, customer, changed).andExpect(status().isBadRequest());
+        changed.put("skillIds", List.of(2, 3));
+        db.update("update orders set category='Legacy' where id=?", id);
+        changed.put("category", "Legacy");
+        edit(path, customer, changed).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.title").value("Новое название")).andExpect(jsonPath("$.ndaRequired").value(true))
+                .andExpect(jsonPath("$.budgetMax").value(200)).andExpect(jsonPath("$.category").value("Legacy"));
+        assertThat(db.queryForList("select skill_id from order_skills where order_id=? order by skill_id", Integer.class, id))
+                .containsExactly(2, 3);
+        changed.put("skillIds", List.of());
+        edit(path, customer, changed).andExpect(status().isOk()).andExpect(jsonPath("$.skills").isEmpty());
+        mvc.perform(post(path + "/cancel").header("Authorization", customer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED")).andExpect(jsonPath("$.canCancel").value(false));
+        edit(path, customer, changed).andExpect(status().isConflict());
+        mvc.perform(post(path + "/cancel").header("Authorization", customer)).andExpect(status().isConflict());
+        mvc.perform(get("/api/v1/orders/my?status=CANCELLED&size=1").header("Authorization", customer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(id.toString())).andExpect(jsonPath("$.items[0].canEdit").value(false));
+        mvc.perform(get("/api/v1/orders/my?status=PUBLISHED").header("Authorization", customer))
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void legacyDraftsStayHiddenAndOtherUnpublishedOrdersAreReadOnly() throws Exception {
+        String customer = account("CUSTOMER");
+        var input = orderInput();
+        var id = publish(customer, input);
+        String path = "/api/v1/orders/" + id;
+        for (String state : List.of("IN_PROGRESS", "COMPLETED", "BLOCKED")) {
+            db.update("update orders set status=? where id=?", state, id);
+            edit(path, customer, input).andExpect(status().isConflict());
+            mvc.perform(post(path + "/cancel").header("Authorization", customer)).andExpect(status().isConflict());
+            mvc.perform(get("/api/v1/orders/my").header("Authorization", customer))
+                    .andExpect(jsonPath("$.items[0].canEdit").value(false)).andExpect(jsonPath("$.items[0].canCancel").value(false));
+        }
+        db.update("update orders set status='DRAFT' where id=?", id);
+        mvc.perform(get("/api/v1/orders/my").header("Authorization", customer)).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/v1/orders/my/" + id).header("Authorization", customer)).andExpect(status().isNotFound());
+        edit(path, customer, input).andExpect(status().isNotFound());
+        mvc.perform(post(path + "/cancel").header("Authorization", customer)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void cancellationAndConcurrentEditCannotRestorePublishedStatus() throws Exception {
+        String customer = account("CUSTOMER");
+        var input = orderInput();
+        var id = publish(customer, input);
+        String path = "/api/v1/orders/" + id;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var cancel = pool.submit(() -> {
+                start.await();
+                return mvc.perform(post(path + "/cancel").header("Authorization", customer)).andReturn().getResponse().getStatus();
+            });
+            var edit = pool.submit(() -> {
+                start.await();
+                return edit(path, customer, input).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertThat(cancel.get()).isEqualTo(200);
+            assertThat(edit.get()).isIn(200, 409);
+        }
+        assertThat(db.queryForObject("select status from orders where id=?", String.class, id)).isEqualTo("CANCELLED");
+    }
+
+    private Map<String, Object> orderInput() {
+        return new HashMap<>(Map.of("title", "Задание", "description", "Описание", "category", "Другое",
+                "budgetMin", 100, "budgetMax", 200, "deadlineAt", LocalDate.now().plusDays(3).toString(),
+                "acceptanceCriteria", "Критерии", "ndaRequired", true));
+    }
+
+    private UUID publish(String bearer, Object input) throws Exception {
+        var response = create(bearer, input).andExpect(status().isCreated()).andReturn().getResponse();
+        return UUID.fromString(json.readTree(response.getContentAsByteArray()).get("id").asText());
+    }
+
+    private ResultActions edit(String path, String bearer, Object input) throws Exception {
+        return mvc.perform(put(path).header("Authorization", bearer).contentType(APPLICATION_JSON).content(json.writeValueAsBytes(input)));
     }
 
     private ResultActions create(String bearer, Object input) throws Exception {
