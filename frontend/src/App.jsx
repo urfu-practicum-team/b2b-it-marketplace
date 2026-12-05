@@ -4,6 +4,7 @@ import Login from './Login.jsx'
 import Registration from './Registration.jsx'
 import ProfilePage from './ProfilePage.jsx'
 import AccountHeader from './AccountHeader.jsx'
+import ExecutorCatalog from './ExecutorCatalog.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
 const storageError = 'Браузер не сохранил обновлённый сеанс. После перезагрузки может потребоваться повторный вход.'
@@ -25,7 +26,9 @@ export default function App() {
   const expired = session !== null && now >= session.expiresAt
   const ownProfile = /^\/profile\/?$/.test(path)
   const executorId = /^\/executors\/([^/]+)\/?$/.exec(path)?.[1]
-  const profilePath = ownProfile || Boolean(executorId)
+  const catalogPath = /^\/executors\/?$/.test(path)
+  const showCatalog = catalogPath && session?.user.role === 'CUSTOMER'
+  const profilePath = ownProfile || Boolean(executorId) || (catalogPath && (!session || showCatalog))
   const redirectToProfile = hasProfile(session?.user) && !profilePath && !expired
 
   useEffect(() => {
@@ -106,7 +109,7 @@ export default function App() {
     setNotice('')
     setSession(updated.session)
     setNow(Date.now())
-    const destination = executorId ? path : hasProfile(user) ? '/profile' : '/'
+    const destination = executorId || (catalogPath && user.role === 'CUSTOMER') ? path : hasProfile(user) ? '/profile' : '/'
     window.history.replaceState(null, '', destination)
     setPath(destination)
     return true
@@ -138,7 +141,9 @@ export default function App() {
     return (
       <div className="registration">
         <AccountHeader user={session.user} path={path} logout={logout} loggingOut={loggingOut} />
-        {showProfile ? <ProfilePage key={JSON.stringify([session.user.id, executorId])}
+        {showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
+          refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError || notice} />
+          : showProfile ? <ProfilePage key={JSON.stringify([session.user.id, executorId])}
           session={session} executorId={executorId} expired={expired} refreshError={refreshError}
           retryRefresh={() => setRefreshError(false)} notice={logoutError || notice} /> : <main className="registration-main">
           <h1>Личный кабинет</h1>

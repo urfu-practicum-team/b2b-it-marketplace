@@ -42,10 +42,9 @@
   text-decoration: none;
 }
 
-.registration-header a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
+.registration :where(.registration-intro, .login-signup) a:hover,
+.registration .profile-link:hover { color: #54253d; }
+.registration-header > a:hover { color: #efd7e4; }
 
 .registration-header a:focus-visible {
   outline-color: var(--surface);
@@ -282,7 +281,7 @@
   color: var(--surface);
   text-decoration: none;
 }
-.registration-success .registration-next:hover { background: #57273f; }
+.registration-success .registration-next:hover { background: #57273f; color: var(--surface); }
 
 .registration button {
   justify-self: start;

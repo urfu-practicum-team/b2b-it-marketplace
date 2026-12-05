@@ -36,7 +36,9 @@
   top: calc(100% + .4rem);
   right: 0;
   display: grid;
-  min-width: 12rem;
+  width: max-content;
+  min-width: min(12rem, 100%);
+  max-width: calc(100vw - 2rem);
   padding: .375rem;
   border: 1px solid var(--line);
   border-radius: .5rem;
@@ -53,8 +55,9 @@
   color: var(--ink);
   font: inherit;
 }
-.account-navigation a:hover, .registration .account-navigation button:hover:not(:disabled),
-.account-navigation [aria-current="page"] { background: var(--paper); color: var(--accent); }
+.account-navigation a:hover, .registration .account-navigation button:hover:not(:disabled) {
+  background: var(--paper); color: var(--accent);
+}
 .registration .account-navigation :focus-visible { outline-color: var(--accent); }
 .profile-main {
   width: min(55rem, calc(100% - 2rem));

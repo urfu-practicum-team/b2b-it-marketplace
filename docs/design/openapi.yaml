@@ -221,8 +221,26 @@ paths:
           schema: { type: array, items: { type: integer } }
           style: form
           explode: false
+        - name: skillLevels
+          in: query
+          description: |
+            Минимальный уровень по отдельным навыкам из skillIds, по одной паре ID:уровень на навык.
+            Для навыка без пары подходит любой уровень. Порядок уровней — JUNIOR, MIDDLE, SENIOR.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string, pattern: '^[0-9]+:(JUNIOR|MIDDLE|SENIOR)$' }
+          example: ['1:SENIOR', '2:MIDDLE']
         - { name: minRating, in: query, schema: { type: number, minimum: 0, maximum: 5 } }
-        - { name: maxHourlyRate, in: query, schema: { type: number } }
+        - name: minExperienceYears
+          in: query
+          description: Минимальный общий стаж в годах включительно. При заданном пороге стаж должен быть указан в профиле.
+          schema: { type: integer, minimum: 0, maximum: 60 }
+        - name: maxHourlyRate
+          in: query
+          description: Максимальная почасовая ставка в рублях включительно. При заданном пороге ставка должна быть указана в профиле.
+          schema: { type: number, minimum: 0, maximum: 99999999.99, multipleOf: 0.01 }
         - { name: verifiedOnly, in: query, schema: { type: boolean, default: false } }
         - { name: availability, in: query, schema: { $ref: '#/components/schemas/Availability' } }
         - { name: isStudent, in: query, schema: { type: boolean } }
@@ -235,6 +253,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ExecutorPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /executors/{executorId}:
     get:
@@ -1618,6 +1637,7 @@ components:
         displayName: { type: string }
         headline: { type: string, nullable: true }
         hourlyRate: { type: number, nullable: true }
+        experienceYears: { type: integer, minimum: 0, maximum: 60, nullable: true }
         verificationStatus: { $ref: '#/components/schemas/VerificationStatus' }
         ratingAvg: { type: number, minimum: 0, maximum: 5 }
         ratingCount: { type: integer }
@@ -1640,7 +1660,6 @@ components:
         - type: object
           properties:
             bio: { type: string, nullable: true }
-            experienceYears: { type: integer, nullable: true }
             university: { type: string, nullable: true }
             verifiedAt: { type: string, format: date-time, nullable: true }
             skills:
