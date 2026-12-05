@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { requestAuth } from './auth.js'
+import { authenticate } from './auth.js'
 import './registration.css'
 
 export default function Login({ onLogin, notice }) {
@@ -8,18 +8,18 @@ export default function Login({ onLogin, notice }) {
 
   async function login(event) {
     event.preventDefault()
-    if (submitting) return
+    if (submitting) {
+      return
+    }
 
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     setSubmitting(true)
     setError('')
 
     try {
-      const response = await requestAuth('login', fields)
+      const response = await authenticate('login', fields)
       if (response.ok) {
-        if (!onLogin(await response.json())) {
-          setError('Браузер не разрешает сохранить сеанс. Разрешите хранение данных сайта и повторите вход.')
-        }
+        onLogin(response.session)
         return
       }
       if (response.status === 401) {

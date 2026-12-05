@@ -1,11 +1,15 @@
 package ru.urfu.marketplace.users.profiles;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.servlet.http.Cookie;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -13,12 +17,15 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import ru.urfu.marketplace.users.identity.entity.UserStatus;
+import ru.urfu.marketplace.users.identity.service.AccountSecurityService;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static ru.urfu.marketplace.users.identity.AuthTestRequests.authPost;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -44,6 +51,88 @@ class ProfileIT {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired AccountSecurityService accounts;
+    private final Map<String, Cookie> refreshCookies = new java.util.HashMap<>();
+
+    @Test
+    void customerBrowsesActiveExecutorsAndFiltersByEverySelectedSkill() throws Exception {
+        var customer = register("CUSTOMER");
+        var first = register("EXECUTOR");
+        var second = register("EXECUTOR");
+        var firstId = first.at("/user/id").asText();
+        var secondId = second.at("/user/id").asText();
+        var skills = body(read("/skills", customer));
+        int a = skills.get(20).get("id").asInt();
+        int b = skills.get(21).get("id").asInt();
+        int c = skills.get(22).get("id").asInt();
+        write("/executors/me/skills", first, List.of(Map.of("skillId", b, "level", "JUNIOR"),
+                Map.of("skillId", a, "level", "SENIOR")))
+                .andExpect(status().isOk());
+        write("/executors/me/skills", second, List.of(Map.of("skillId", a))).andExpect(status().isOk());
+        var all = body(read("/executors?size=100", customer).andExpect(status().isOk()));
+        assertThat(all.path("items").findValuesAsText("userId")).contains(firstId, secondId)
+                .doesNotContain(customer.at("/user/id").asText());
+        read("/executors?skillIds=" + a + "," + b, customer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].userId").value(contains(firstId)))
+                .andExpect(jsonPath("$.items[0].topSkills[*].id").value(contains(b, a)));
+        var page = body(read("/executors?skillIds=" + a + "&size=1", customer).andExpect(status().isOk()));
+        var next = body(read("/executors?skillIds=" + a + "&size=1&page=1", customer).andExpect(status().isOk()));
+        assertThat(page.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(List.of(page.at("/items/0/userId").asText(), next.at("/items/0/userId").asText()))
+                .containsExactlyInAnyOrder(firstId, secondId);
+        read("/executors?skillIds=" + a + "," + c, customer).andExpect(jsonPath("$.items").isEmpty());
+        var filter = "/executors?skillIds=" + a + "," + b + "&skillLevels=";
+        read(filter + a + ":MIDDLE," + b + ":JUNIOR", customer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].userId").value(contains(firstId)));
+        read(filter + a + ":JUNIOR," + b + ":MIDDLE", customer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(0));
+        read("/executors?skillIds=" + a + "&skillLevels=" + a + ":SENIOR", customer)
+                .andExpect(jsonPath("$.items[*].userId").value(contains(firstId)));
+        read(filter + a + ":MIDDLE", customer).andExpect(jsonPath("$.items[*].userId").value(contains(firstId)));
+        for (String invalid : List.of(a + ":EXPERT", a + ":JUNIOR," + a + ":SENIOR", c + ":MIDDLE", "oops")) {
+            read(filter + invalid, customer).andExpect(status().isBadRequest());
+        }
+        blockAsAdmin(UUID.fromString(firstId));
+        read("/executors?skillIds=" + a, customer).andExpect(jsonPath("$.items[*].userId").value(contains(secondId)));
+        read("/executors", second).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/executors")).andExpect(status().isUnauthorized());
+        read("/executors?size=101", customer).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void filtersByOverallExperienceAndHourlyRateBeforePagination() throws Exception {
+        var customer = register("CUSTOMER");
+        var specialist = register("EXECUTOR");
+        var beginner = register("EXECUTOR");
+        var unknown = register("EXECUTOR");
+        var specialistId = specialist.at("/user/id").asText();
+        var beginnerId = beginner.at("/user/id").asText();
+        var skillId = body(read("/skills", customer)).get(24).get("id").asInt();
+        for (var account : List.of(specialist, beginner, unknown)) {
+            write("/executors/me/skills", account, List.of(Map.of("skillId", skillId, "level", "SENIOR")))
+                    .andExpect(status().isOk());
+        }
+        write("/executors/me", specialist, Map.of("displayName", "Specialist", "experienceYears", 5, "hourlyRate", 2500.50))
+                .andExpect(status().isOk());
+        write("/executors/me", beginner, Map.of("displayName", "Beginner", "experienceYears", 0, "hourlyRate", 0))
+                .andExpect(status().isOk());
+        String catalog = "/executors?skillIds=" + skillId + "&skillLevels=" + skillId + ":SENIOR&size=1";
+        read(catalog, customer).andExpect(jsonPath("$.totalItems").value(3));
+        read(catalog + "&minExperienceYears=0", customer).andExpect(jsonPath("$.totalPages").value(2));
+        read(catalog + "&maxHourlyRate=2500.50", customer).andExpect(jsonPath("$.totalItems").value(2));
+        read(catalog + "&minExperienceYears=5&maxHourlyRate=2500.50", customer)
+                .andExpect(jsonPath("$.items[*].userId").value(contains(specialistId)))
+                .andExpect(jsonPath("$.items[0].experienceYears").value(5))
+                .andExpect(jsonPath("$.items[0].hourlyRate").value(2500.5));
+        read(catalog + "&minExperienceYears=5&maxHourlyRate=2500.49", customer).andExpect(jsonPath("$.items").isEmpty());
+        read(catalog + "&minExperienceYears=6", customer).andExpect(jsonPath("$.items").isEmpty());
+        read(catalog + "&minExperienceYears=0&maxHourlyRate=0", customer)
+                .andExpect(jsonPath("$.items[*].userId").value(contains(beginnerId)));
+        for (String invalid : List.of("minExperienceYears=-1", "minExperienceYears=61", "minExperienceYears=1.5",
+                "maxHourlyRate=-1", "maxHourlyRate=100000000", "maxHourlyRate=0.005")) {
+            read(catalog + "&" + invalid, customer).andExpect(status().isBadRequest());
+        }
+    }
 
     @Test
     void customerEditsRegistrationDetailsAndReadsThemInANewSession() throws Exception {
@@ -196,6 +285,19 @@ class ProfileIT {
         read("/executors/me", owner).andExpect(jsonPath("$.portfolio").isEmpty());
     }
 
+    private void blockAsAdmin(UUID id) {
+        var previous = SecurityContextHolder.getContext();
+        var admin = SecurityContextHolder.createEmptyContext();
+        admin.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                "admin", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        SecurityContextHolder.setContext(admin);
+        try {
+            accounts.changeStatus(id, UserStatus.BLOCKED);
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+    }
+
     private JsonNode register(String role) throws Exception {
         var request = new java.util.HashMap<String, Object>();
         request.put("email", UUID.randomUUID() + "@example.test");
@@ -205,18 +307,22 @@ class ProfileIT {
         if (role.equals("CUSTOMER")) {
             request.put("company", Map.of("name", "Before"));
         }
-        return body(auth("register", request).andExpect(status().isCreated()));
+        var registration = auth("register", request).andExpect(status().isCreated());
+        var user = body(registration);
+        refreshCookies.put(user.at("/user/id").asText(),
+                registration.andReturn().getResponse().getCookie("marketplace_refresh"));
+        return user;
     }
 
     private JsonNode loginAgain(JsonNode user) throws Exception {
-        auth("logout", Map.of("refreshToken", user.at("/tokens/refreshToken").asText()))
+        mvc.perform(authPost(mvc, "logout").cookie(refreshCookies.get(user.at("/user/id").asText())))
                 .andExpect(status().isNoContent());
         return body(auth("login", Map.of("email", user.at("/user/email").asText(), "password", "password123"))
                 .andExpect(status().isOk()));
     }
 
     private ResultActions auth(String action, Object data) throws Exception {
-        return mvc.perform(post("/api/v1/auth/" + action).contentType(APPLICATION_JSON)
+        return mvc.perform(authPost(mvc, action).contentType(APPLICATION_JSON)
                 .content(json.writeValueAsBytes(data)));
     }
 

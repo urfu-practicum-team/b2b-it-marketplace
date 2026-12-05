@@ -1,24 +1,32 @@
 package ru.urfu.marketplace.users.profiles.service;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.urfu.marketplace.users.profiles.dto.CustomerProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.CustomerProfileUpdate;
+import ru.urfu.marketplace.users.profiles.dto.ExecutorPage;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileUpdate;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillInput;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillResponse;
 import ru.urfu.marketplace.users.profiles.dto.SkillResponse;
 import ru.urfu.marketplace.users.profiles.entity.CustomerProfile;
+import ru.urfu.marketplace.users.profiles.entity.ExecutorProfile;
 import ru.urfu.marketplace.users.profiles.entity.ExecutorSkill;
 import ru.urfu.marketplace.users.profiles.entity.Skill;
+import ru.urfu.marketplace.users.profiles.entity.SkillLevel;
 import ru.urfu.marketplace.users.profiles.repository.CustomerProfileRepository;
 import ru.urfu.marketplace.users.profiles.repository.ExecutorProfileRepository;
 import ru.urfu.marketplace.users.profiles.repository.SkillRepository;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -56,6 +64,25 @@ public class ProfileService {
 
     public ExecutorProfileResponse executor(UUID userId) {
         return executors.findById(userId).orElseThrow(ProfileNotFound::new).toResponse(portfolio.list(userId));
+    }
+
+    public ExecutorPage catalog(Set<Short> skillIds, Map<Short, SkillLevel> minimumLevels,
+                                Short minExperienceYears, BigDecimal maxHourlyRate, int page, int size) {
+        var sort = Sort.by(Sort.Order.desc("ratingAvg"), Sort.Order.asc("userId"));
+        var junior = new HashSet<Short>();
+        var middle = new HashSet<Short>();
+        var senior = new HashSet<Short>();
+        for (short id : skillIds) {
+            switch (minimumLevels.getOrDefault(id, SkillLevel.JUNIOR)) {
+                case JUNIOR -> junior.add(id);
+                case MIDDLE -> middle.add(id);
+                case SENIOR -> senior.add(id);
+            }
+        }
+        var result = executors.catalog(junior, middle, senior, skillIds.size(), minExperienceYears,
+                maxHourlyRate, PageRequest.of(page, size, sort));
+        return new ExecutorPage(page, size, result.getTotalElements(), result.getTotalPages(),
+                result.stream().map(ExecutorProfile::toSummary).toList());
     }
 
     @Transactional

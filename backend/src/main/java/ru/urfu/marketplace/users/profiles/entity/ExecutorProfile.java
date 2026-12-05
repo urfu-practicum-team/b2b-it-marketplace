@@ -10,9 +10,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.BatchSize;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileUpdate;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillResponse;
+import ru.urfu.marketplace.users.profiles.dto.ExecutorSummary;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -56,6 +58,7 @@ public class ExecutorProfile {
     private Instant updatedAt;
 
     @ElementCollection
+    @BatchSize(size = 100)
     @CollectionTable(name = "executor_skills", joinColumns = @JoinColumn(name = "executor_id"))
     @OrderBy("position")
     private List<ExecutorSkill> skills = new ArrayList<>();
@@ -87,6 +90,12 @@ public class ExecutorProfile {
 
     public List<ExecutorSkillResponse> skillResponses() {
         return skills.stream().map(ExecutorSkill::toResponse).toList();
+    }
+
+    public ExecutorSummary toSummary() {
+        var topSkills = skillResponses().stream().map(ExecutorSkillResponse::skill).toList();
+        return new ExecutorSummary(userId, displayName, headline, hourlyRate, experienceYears, verificationStatus, ratingAvg,
+                ratingCount, completedDeals, availability, isStudent, topSkills);
     }
 
     public ExecutorProfileResponse toResponse(List<ru.urfu.marketplace.users.profiles.dto.PortfolioItemResponse> portfolio) {

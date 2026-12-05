@@ -4,6 +4,8 @@
   background: #f1f6f7;
 }
 
+a { text-decoration: none; }
+
 body {
   margin: 0;
 }

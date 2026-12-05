@@ -26,6 +26,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import jakarta.servlet.http.Cookie;
+import org.springframework.mock.web.MockHttpServletResponse;
+
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -36,6 +39,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
+import static ru.urfu.marketplace.users.identity.AuthTestRequests.authPost;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -80,6 +84,43 @@ class RegistrationIT {
     private AccountSecurityService accountSecurity;
 
     @Test
+    void issuesHostOnlySessionCookiesAndExpiresTheRefreshCookieOnLogout() throws Exception {
+        var csrf = mvc.perform(get("/api/v1/auth/csrf").secure(true)).andExpect(status().isNoContent())
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertThat(csrf.getPath()).isEqualTo("/");
+        assertThat(csrf.isHttpOnly()).isFalse();
+        assertThat(csrf.getSecure()).isTrue();
+        var registered = mvc.perform(post("/api/v1/auth/register").secure(true).cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue()).contentType(APPLICATION_JSON)
+                        .content(validRequest("\"CUSTOMER\""))).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        var session = registered.getCookie("marketplace_refresh");
+        assertThat(session.getDomain()).isNull();
+        assertThat(session.getAttribute("SameSite")).isEqualTo("Lax");
+        assertThat(session.isHttpOnly()).isTrue();
+        assertThat(session.getSecure()).isTrue();
+        assertThat(session.getPath()).isEqualTo("/api/v1/auth");
+        assertThat(session.getMaxAge()).isEqualTo(-1);
+        var logout = mvc.perform(post("/api/v1/auth/logout").secure(true).cookie(csrf, session)
+                        .header("X-XSRF-TOKEN", csrf.getValue())).andExpect(status().isNoContent())
+                .andReturn().getResponse().getCookie("marketplace_refresh");
+        assertThat(logout.getMaxAge()).isZero();
+        assertThat(logout.getPath()).isEqualTo(session.getPath());
+        assertThat(logout.getSecure()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"register", "login", "refresh", "logout"})
+    void requiresMatchingCsrfCookieAndHeaderForSessionWrites(String operation) throws Exception {
+        var csrf = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse().getCookie("XSRF-TOKEN");
+        String path = "/api/v1/auth/" + operation;
+        mvc.perform(post(path)).andExpect(status().isForbidden());
+        mvc.perform(post(path).cookie(csrf)).andExpect(status().isForbidden());
+        mvc.perform(post(path).header("X-XSRF-TOKEN", csrf.getValue())).andExpect(status().isForbidden());
+        mvc.perform(post(path).cookie(csrf).header("X-XSRF-TOKEN", "mismatch")).andExpect(status().isForbidden());
+    }
+
+    @Test
     void logsInWithRegisteredCredentialsAndRefreshesOnlyWithRefreshToken() throws Exception {
         var registration = register(validRequest("\"EXECUTOR\"")).andExpect(status().isCreated())
                 .andReturn().getResponse();
@@ -88,25 +129,31 @@ class RegistrationIT {
                 .andExpect(status().isOk())
                 .andReturn().getResponse();
         var loggedIn = json.readTree(login.getContentAsByteArray());
+        assertThat(loggedIn.path("tokens").has("refreshToken")).isFalse();
         assertThat(loggedIn.path("user")).isEqualTo(registered.path("user"));
 
         var tokens = loggedIn.path("tokens");
-        authenticate("refresh", Map.of("refreshToken", tokens.path("accessToken").asText()))
+        sessionRequest("refresh", tokens.path("accessToken").asText())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        authenticate("refresh", Map.of("refreshToken", "invalid"))
+        sessionRequest("refresh", "invalid")
                 .andExpect(status().isUnauthorized());
 
-        var refreshed = authenticate("refresh", Map.of("refreshToken", tokens.path("refreshToken").asText()))
+        String initial = refreshToken(login);
+        authenticate("refresh", Map.of("refreshToken", initial)).andExpect(status().isUnauthorized());
+        var refreshed = sessionRequest("refresh", initial)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(jsonPath("$.tokens.expiresIn").value(900))
                 .andReturn().getResponse();
-        var refreshedTokens = json.readTree(refreshed.getContentAsByteArray());
-        assertThat(refreshedTokens.path("refreshToken")).isNotEqualTo(tokens.path("refreshToken"));
-        var previous = SignedJWT.parse(tokens.path("refreshToken").asText()).getJWTClaimsSet();
-        var current = SignedJWT.parse(refreshedTokens.path("refreshToken").asText()).getJWTClaimsSet();
+        var refreshedBody = json.readTree(refreshed.getContentAsByteArray());
+        var refreshedTokens = refreshedBody.get("tokens");
+        assertThat(refreshedBody.get("user")).isEqualTo(registered.get("user"));
+        assertThat(refreshedTokens.has("refreshToken")).isFalse();
+        assertThat(refreshToken(refreshed)).isNotEqualTo(initial);
+        var previous = SignedJWT.parse(initial).getJWTClaimsSet();
+        var current = SignedJWT.parse(refreshToken(refreshed)).getJWTClaimsSet();
         assertThat(current.getExpirationTime()).isEqualTo(previous.getExpirationTime());
-        sessionRequest("refresh", tokens.path("refreshToken").asText()).andExpect(status().isUnauthorized());
+        sessionRequest("refresh", initial).andExpect(status().isUnauthorized());
         var access = SignedJWT.parse(refreshedTokens.path("accessToken").asText());
         assertToken(UUID.fromString(registered.path("user").path("id").asText()),
                 access, "access", Duration.ofMinutes(15));
@@ -125,7 +172,7 @@ class RegistrationIT {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mvc.perform(get("/api/v1/admin")
-                        .header("Authorization", "Bearer " + registered.at("/tokens/refreshToken").asText()))
+                        .header("Authorization", "Bearer " + refreshToken(registration)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
@@ -149,10 +196,10 @@ class RegistrationIT {
         authenticate("login", Map.of("email", email, "password", PASSWORD))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("USER_BLOCKED"));
-        authenticate("refresh", Map.of("refreshToken", registered.path("tokens").path("refreshToken").asText()))
+        sessionRequest("refresh", refreshToken(registration))
                 .andExpect(status().isUnauthorized());
         changeStatusAs("ADMIN", userId, UserStatus.ACTIVE);
-        sessionRequest("refresh", registered.path("tokens").path("refreshToken").asText())
+        sessionRequest("refresh", refreshToken(registration))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -188,7 +235,7 @@ class RegistrationIT {
         String initial = registrationRefreshToken();
         String independent = loginRefreshToken();
         var rotated = sessionRequest("refresh", initial).andExpect(status().isOk());
-        String current = refreshToken(rotated, "/refreshToken");
+        String current = refreshToken(rotated.andReturn().getResponse());
 
         sessionRequest("logout", initial).andExpect(status().isNoContent());
         sessionRequest("logout", initial).andExpect(status().isNoContent());
@@ -199,7 +246,7 @@ class RegistrationIT {
     @Test
     void changingPasswordRevokesEverySession() throws Exception {
         var registered = register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated());
-        String registration = refreshToken(registered, "/tokens/refreshToken");
+        String registration = refreshToken(registered.andReturn().getResponse());
         var body = json.readTree(registered.andReturn().getResponse().getContentAsByteArray());
         UUID userId = UUID.fromString(body.at("/user/id").asText());
         String login = loginRefreshToken();
@@ -228,7 +275,7 @@ class RegistrationIT {
         int refreshStatus = refresh.andReturn().getResponse().getStatus();
         assertThat(refreshStatus).isIn(200, 401);
         if (refreshStatus == 200) {
-            sessionRequest("refresh", refreshToken(refresh, "/refreshToken")).andExpect(status().isUnauthorized());
+            sessionRequest("refresh", refreshToken(refresh.andReturn().getResponse())).andExpect(status().isUnauthorized());
         }
         sessionRequest("refresh", token).andExpect(status().isUnauthorized());
     }
@@ -262,8 +309,9 @@ class RegistrationIT {
         }
 
         var tokens = body.get("tokens");
+        assertThat(tokens.has("refreshToken")).isFalse();
         var access = SignedJWT.parse(tokens.get("accessToken").asText());
-        var refresh = SignedJWT.parse(tokens.get("refreshToken").asText());
+        var refresh = SignedJWT.parse(refreshToken(response));
         assertToken(userId, access, "access", Duration.ofMinutes(15));
         assertToken(userId, refresh, "refresh", Duration.ofDays(7));
         assertThat(access.getJWTClaimsSet().getStringClaim("role")).isEqualTo(role);
@@ -320,30 +368,29 @@ class RegistrationIT {
     }
 
     private ResultActions register(String body) throws Exception {
-        return mvc.perform(post("/api/v1/auth/register").contentType(APPLICATION_JSON).content(body));
+        return mvc.perform(authPost(mvc, "register").contentType(APPLICATION_JSON).content(body));
     }
 
     private ResultActions authenticate(String operation, Map<String, String> fields) throws Exception {
-        return mvc.perform(post("/api/v1/auth/" + operation).contentType(APPLICATION_JSON)
+        return mvc.perform(authPost(mvc, operation).contentType(APPLICATION_JSON)
                 .content(json.writeValueAsBytes(fields)));
     }
 
     private ResultActions sessionRequest(String operation, String refreshToken) throws Exception {
-        return authenticate(operation, Map.of("refreshToken", refreshToken));
+        return mvc.perform(authPost(mvc, operation).cookie(new Cookie("marketplace_refresh", refreshToken)));
     }
 
     private String registrationRefreshToken() throws Exception {
-        return refreshToken(register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated()),
-                "/tokens/refreshToken");
+        return refreshToken(register(validRequest("\"CUSTOMER\"")).andExpect(status().isCreated()).andReturn().getResponse());
     }
 
     private String loginRefreshToken() throws Exception {
         return refreshToken(authenticate("login", Map.of("email", email, "password", PASSWORD))
-                .andExpect(status().isOk()), "/tokens/refreshToken");
+                .andExpect(status().isOk()).andReturn().getResponse());
     }
 
-    private String refreshToken(ResultActions response, String path) throws Exception {
-        return json.readTree(response.andReturn().getResponse().getContentAsByteArray()).at(path).asText();
+    private String refreshToken(MockHttpServletResponse response) {
+        return response.getCookie("marketplace_refresh").getValue();
     }
 
     private List<ResultActions> concurrently(Callable<ResultActions> first, Callable<ResultActions> second)

@@ -3,6 +3,8 @@ package ru.urfu.marketplace.users.identity.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.urfu.marketplace.users.identity.dto.TokenPair;
+import ru.urfu.marketplace.users.identity.dto.AuthResponse;
+import ru.urfu.marketplace.users.identity.dto.UserResponse;
 import ru.urfu.marketplace.users.identity.entity.AuthSession;
 import ru.urfu.marketplace.users.identity.entity.UserAccount;
 import ru.urfu.marketplace.users.identity.entity.UserStatus;
@@ -42,7 +44,7 @@ public class AuthSessions {
     }
 
     @Transactional
-    public Optional<TokenPair> refresh(String refreshToken) {
+    public Optional<AuthResponse> refresh(String refreshToken) {
         return tokens.readRefresh(refreshToken).flatMap(refresh -> {
             var account = users.findById(refresh.userId())
                     .filter(user -> user.getStatus() == UserStatus.ACTIVE);
@@ -54,7 +56,8 @@ public class AuthSessions {
             if (sessions.rotate(refresh.sessionId(), refresh.userId(), refresh.tokenId(), replacement) == 0) {
                 return Optional.empty();
             }
-            return Optional.of(tokens.issue(account.get(), refresh.sessionId(), replacement, now(), refresh.expiresAt()));
+            var pair = tokens.issue(account.get(), refresh.sessionId(), replacement, now(), refresh.expiresAt());
+            return Optional.of(new AuthResponse(pair, UserResponse.from(account.get())));
         });
     }
 

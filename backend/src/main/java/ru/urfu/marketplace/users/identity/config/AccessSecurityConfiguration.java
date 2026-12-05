@@ -2,7 +2,9 @@ package ru.urfu.marketplace.users.identity.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -10,13 +12,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import ru.urfu.marketplace.common.error.ApiError;
@@ -34,15 +38,30 @@ import static org.springframework.http.HttpMethod.POST;
 public class AccessSecurityConfiguration {
 
     @Bean
-    SecurityFilterChain accessSecurity(HttpSecurity http, JwtDecoder decoder, ObjectMapper json) throws Exception {
+    SecurityFilterChain accessSecurity(HttpSecurity http, JwtDecoder decoder, ObjectMapper json,
+            @Value("${marketplace.auth.secure-cookies:false}") boolean secureCookies) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
-        var publicRoutes = new OrRequestMatcher(
-                paths.matcher(GET, "/api/v1/health"),
-                paths.matcher(GET, "/actuator/health/readiness"),
+        var sessionWrites = new OrRequestMatcher(
                 paths.matcher(POST, "/api/v1/auth/register"),
                 paths.matcher(POST, "/api/v1/auth/login"),
                 paths.matcher(POST, "/api/v1/auth/refresh"),
                 paths.matcher(POST, "/api/v1/auth/logout"));
+        var publicRoutes = new OrRequestMatcher(sessionWrites, paths.matcher(GET, "/api/v1/auth/csrf"),
+                paths.matcher(GET, "/api/v1/health"), paths.matcher(GET, "/actuator/health/readiness"));
+        var csrfCookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfCookies.setCookiePath("/");
+        csrfCookies.setCookieCustomizer(cookie -> {
+            cookie.sameSite("Lax");
+            if (secureCookies) {
+                cookie.secure(true);
+            }
+        });
+        var csrfHeader = new CsrfTokenRequestAttributeHandler() {
+            @Override
+            public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken token) {
+                return request.getHeader(token.getHeaderName());
+            }
+        };
         var bearerTokens = new DefaultBearerTokenResolver();
         AuthenticationEntryPoint unauthorized = (request, response, exception) -> {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
@@ -52,7 +71,8 @@ public class AccessSecurityConfiguration {
                 writeError(response, json, HttpStatus.FORBIDDEN, "Недостаточно прав для выполнения операции.");
 
         return http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.requireCsrfProtectionMatcher(sessionWrites)
+                        .csrfTokenRepository(csrfCookies).csrfTokenRequestHandler(csrfHeader))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()

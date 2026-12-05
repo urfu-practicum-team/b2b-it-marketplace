@@ -9,6 +9,8 @@ info:
     ## Общие соглашения
     * Базовый путь `/api/v1`, формат JSON (UTF-8), даты — ISO 8601 (UTC).
     * Аутентификация: `Authorization: Bearer <accessToken>` (JWT, TTL 15 мин). Каждый вход или регистрация открывает отдельную сессию на 7 суток. `/auth/refresh` атомарно заменяет refresh JWT без продления срока сессии. `/auth/logout` отзывает текущую сессию, ранее выданный access JWT действует до exp.
+    * Сеанс общий для вкладок одного сайта. Refresh JWT передаётся только в сессионной HttpOnly cookie `marketplace_refresh` с Path=/api/v1/auth и SameSite=Lax (Secure на HTTPS). Access JWT находится в памяти вкладки.
+    * Перед POST к операциям регистрации, входа, обновления и выхода клиент получает CSRF-cookie через GET /auth/csrf и передаёт её значение в заголовке X-XSRF-TOKEN.
     * Роли: `CUSTOMER`, `EXECUTOR`, `ADMIN`. Ограничения по ролям указаны в описании операций.
     * Деньги — число с двумя знаками после запятой, валюта RUB. Идентификаторы — UUID.
     * Пагинация: `?page=0&size=20&sort=field,desc`; ответ содержит `items`, `page`, `size`, `totalItems`, `totalPages`.
@@ -60,12 +62,22 @@ security:
 
 paths:
   # ------------------------------------------------------------------ AUTH
+  /auth/csrf:
+    get:
+      tags: [Auth]
+      summary: Получить CSRF-cookie для операций с сеансом
+      security: []
+      responses:
+        '204':
+          description: CSRF-токен доступен в cookie XSRF-TOKEN с Path=/
   /auth/register:
     post:
       tags: [Auth]
       summary: Регистрация заказчика или исполнителя
       description: Роль `ADMIN` через API создать нельзя. Для `CUSTOMER` можно сразу передать данные компании.
-      security: []
+      security:
+        - csrfHeader: []
+          csrfCookie: []
       requestBody:
         required: true
         content:
@@ -78,12 +90,15 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuthResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: Ошибка проверки CSRF }
         '409': { $ref: '#/components/responses/Conflict' }
   /auth/login:
     post:
       tags: [Auth]
       summary: Вход по email и паролю
-      security: []
+      security:
+        - csrfHeader: []
+          csrfCookie: []
       requestBody:
         required: true
         content:
@@ -97,49 +112,38 @@ paths:
               schema: { $ref: '#/components/schemas/AuthResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: Учётная запись заблокирована (`USER_BLOCKED`)
+          description: Учётная запись заблокирована (`USER_BLOCKED`) или ошибка проверки CSRF
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
   /auth/refresh:
     post:
       tags: [Auth]
-      summary: Обновление пары токенов
-      description: Принимается только текущий refresh JWT активной сессии. После успешного обновления использованный JWT получает 401.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [refreshToken]
-              properties:
-                refreshToken: { type: string }
+      summary: Восстановить сеанс вкладки и обновить токены
+      description: Успешное обновление заменяет refresh-cookie. Повторное использование предыдущего токена получает 401.
+      security:
+        - csrfHeader: []
+          csrfCookie: []
+          refreshCookie: []
       responses:
         '200':
-          description: Новая пара токенов
+          description: Пользователь и новый access-токен
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TokenPair' }
+              schema: { $ref: '#/components/schemas/AuthResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Ошибка проверки CSRF }
   /auth/logout:
     post:
       tags: [Auth]
-      summary: Выход из текущей сессии
-      description: Отзывает право сессии на обновление по подписанному refresh JWT этой сессии, включая JWT, уже заменённый при обновлении. Повторный вызов и запрос с недействительным JWT возвращают 204. Остальные сессии сохраняются. После ответа клиент удаляет оба токена.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [refreshToken]
-              properties:
-                refreshToken: { type: string }
+      summary: Выйти из сеанса во всех его вкладках
+      description: Отзывает сеанс по refresh-cookie и очищает cookie. Повторный выход также успешен.
+      security:
+        - csrfHeader: []
+          csrfCookie: []
       responses:
         '204': { description: Сессия отозвана или уже недействительна }
+        '403': { description: Ошибка проверки CSRF }
   /users/me:
     get:
       tags: [Users]
@@ -221,8 +225,26 @@ paths:
           schema: { type: array, items: { type: integer } }
           style: form
           explode: false
+        - name: skillLevels
+          in: query
+          description: |
+            Минимальный уровень по отдельным навыкам из skillIds, по одной паре ID:уровень на навык.
+            Для навыка без пары подходит любой уровень. Порядок уровней — JUNIOR, MIDDLE, SENIOR.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string, pattern: '^[0-9]+:(JUNIOR|MIDDLE|SENIOR)$' }
+          example: ['1:SENIOR', '2:MIDDLE']
         - { name: minRating, in: query, schema: { type: number, minimum: 0, maximum: 5 } }
-        - { name: maxHourlyRate, in: query, schema: { type: number } }
+        - name: minExperienceYears
+          in: query
+          description: Минимальный общий стаж в годах включительно. При заданном пороге стаж должен быть указан в профиле.
+          schema: { type: integer, minimum: 0, maximum: 60 }
+        - name: maxHourlyRate
+          in: query
+          description: Максимальная почасовая ставка в рублях включительно. При заданном пороге ставка должна быть указана в профиле.
+          schema: { type: number, minimum: 0, maximum: 99999999.99, multipleOf: 0.01 }
         - { name: verifiedOnly, in: query, schema: { type: boolean, default: false } }
         - { name: availability, in: query, schema: { $ref: '#/components/schemas/Availability' } }
         - { name: isStudent, in: query, schema: { type: boolean } }
@@ -235,6 +257,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ExecutorPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /executors/{executorId}:
     get:
@@ -1416,6 +1439,9 @@ paths:
 
 components:
   securitySchemes:
+    csrfHeader: { type: apiKey, in: header, name: X-XSRF-TOKEN }
+    csrfCookie: { type: apiKey, in: cookie, name: XSRF-TOKEN }
+    refreshCookie: { type: apiKey, in: cookie, name: marketplace_refresh }
     bearerAuth:
       type: http
       scheme: bearer
@@ -1549,18 +1575,17 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, format: password }
-    TokenPair:
+    AccessTokenResponse:
       type: object
-      required: [accessToken, refreshToken, expiresIn]
+      required: [accessToken, expiresIn]
       properties:
         accessToken: { type: string }
-        refreshToken: { type: string }
         expiresIn: { type: integer, description: 'Время жизни access-токена, секунды', example: 900 }
     AuthResponse:
       type: object
       required: [tokens, user]
       properties:
-        tokens: { $ref: '#/components/schemas/TokenPair' }
+        tokens: { $ref: '#/components/schemas/AccessTokenResponse' }
         user: { $ref: '#/components/schemas/User' }
 
     # ------------------------------------------------------------ users
@@ -1618,6 +1643,7 @@ components:
         displayName: { type: string }
         headline: { type: string, nullable: true }
         hourlyRate: { type: number, nullable: true }
+        experienceYears: { type: integer, minimum: 0, maximum: 60, nullable: true }
         verificationStatus: { $ref: '#/components/schemas/VerificationStatus' }
         ratingAvg: { type: number, minimum: 0, maximum: 5 }
         ratingCount: { type: integer }
@@ -1640,7 +1666,6 @@ components:
         - type: object
           properties:
             bio: { type: string, nullable: true }
-            experienceYears: { type: integer, nullable: true }
             university: { type: string, nullable: true }
             verifiedAt: { type: string, format: date-time, nullable: true }
             skills:
