@@ -1,3 +1,5 @@
 package ru.urfu.marketplace.users.identity.dto;
 
-public record TokenPair(String accessToken, String refreshToken, long expiresIn) {}
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+public record TokenPair(String accessToken, @JsonIgnore String refreshToken, long expiresIn) {}

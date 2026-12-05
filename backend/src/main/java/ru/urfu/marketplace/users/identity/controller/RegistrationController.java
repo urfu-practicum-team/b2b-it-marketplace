@@ -1,6 +1,8 @@
 package ru.urfu.marketplace.users.identity.controller;
 
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -24,15 +26,16 @@ import java.util.List;
 public class RegistrationController {
 
     private final RegistrationService registration;
+    private final RefreshCookie refreshCookie;
 
-    public RegistrationController(RegistrationService registration) {
+    public RegistrationController(RegistrationService registration, RefreshCookie refreshCookie) {
         this.registration = registration;
+        this.refreshCookie = refreshCookie;
     }
 
     @PostMapping("/api/v1/auth/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    AuthResponse register(@RequestBody @Valid RegisterRequest request) {
-        return registration.register(request);
+    ResponseEntity<AuthResponse> register(@RequestBody @Valid RegisterRequest request, HttpServletRequest http) {
+        return refreshCookie.issue(HttpStatus.CREATED, registration.register(request), http);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

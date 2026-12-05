@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { clearSession, readSession, refreshSession, requestAuth, saveSession } from './auth.js'
+import { useEffect, useState } from 'react'
+import { clearSession, discardLegacySession, logoutSession, readSession, refreshSession, watchAuthChanges } from './auth.js'
 import Login from './Login.jsx'
 import Registration from './Registration.jsx'
 import ProfilePage from './ProfilePage.jsx'
@@ -7,127 +7,133 @@ import AccountHeader from './AccountHeader.jsx'
 import ExecutorCatalog from './ExecutorCatalog.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
-const storageError = 'Браузер не сохранил обновлённый сеанс. После перезагрузки может потребоваться повторный вход.'
-const removeError = 'Браузер не удалил данные сеанса. При необходимости очистите данные сайта.'
 
 function hasProfile(user) {
   return user?.role === 'CUSTOMER' || user?.role === 'EXECUTOR'
 }
 
 export default function App() {
-  const [session, setSession] = useState(() => window.history.state?.discardSession ? null : readSession())
+  const [session, setSession] = useState(readSession)
+  const [checking, setChecking] = useState(() => !readSession())
+  const [attempt, setAttempt] = useState(0)
   const [path, setPath] = useState(() => window.location.pathname)
   const [now, setNow] = useState(Date.now)
   const [refreshError, setRefreshError] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
-  const [notice, setNotice] = useState('')
-  const ignoreSavedSession = useRef(false)
   const expired = session !== null && now >= session.expiresAt
   const ownProfile = /^\/profile\/?$/.test(path)
   const executorId = /^\/executors\/([^/]+)\/?$/.exec(path)?.[1]
   const catalogPath = /^\/executors\/?$/.test(path)
   const showCatalog = catalogPath && session?.user.role === 'CUSTOMER'
-  const profilePath = ownProfile || Boolean(executorId) || (catalogPath && (!session || showCatalog))
-  const redirectToProfile = hasProfile(session?.user) && !profilePath && !expired
+  const protectedPath = ownProfile || Boolean(executorId) || catalogPath
+  const redirectToProfile = hasProfile(session?.user) && !(ownProfile || executorId || showCatalog) && !expired
 
   useEffect(() => {
     if (redirectToProfile) {
-      window.history.replaceState(window.history.state, '', '/profile')
+      window.history.replaceState(null, '', '/profile')
       setPath('/profile')
     }
   }, [redirectToProfile])
 
   useEffect(() => {
-    function restorePage(event) {
-      if (event.type === 'pageshow' && !event.persisted) return
-      if (!ignoreSavedSession.current && !window.history.state?.discardSession) setSession(readSession())
+    discardLegacySession()
+    function recheck() {
+      clearSession()
+      setSession(null)
+      setChecking(true)
+      setAttempt(n => n + 1)
+      setRefreshError(false)
+      setLogoutError('')
       setPath(window.location.pathname)
       setNow(Date.now())
+    }
+    function onPageShow(event) {
+      if (event.persisted) {
+        recheck()
+      }
+    }
+    function onPopState() {
+      setPath(window.location.pathname)
+      setNow(Date.now())
+    }
+    function onOnline() {
       setRefreshError(false)
     }
-
-    window.addEventListener('pageshow', restorePage)
-    window.addEventListener('popstate', restorePage)
+    const unsubscribe = watchAuthChanges(recheck)
+    window.addEventListener('pageshow', onPageShow)
+    window.addEventListener('popstate', onPopState)
+    window.addEventListener('online', onOnline)
     return () => {
-      window.removeEventListener('pageshow', restorePage)
-      window.removeEventListener('popstate', restorePage)
+      unsubscribe()
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('popstate', onPopState)
+      window.removeEventListener('online', onOnline)
     }
   }, [])
 
   useEffect(() => {
-    if (!session || expired) return
+    if (!session || expired) {
+      return
+    }
     const timeout = setTimeout(() => setNow(Date.now()), Math.max(0, session.expiresAt - Date.now()))
     return () => clearTimeout(timeout)
   }, [session, expired, now])
 
   useEffect(() => {
-    if (!expired || refreshError || loggingOut || logoutError) return
+    if ((!checking && !expired) || refreshError || loggingOut || logoutError || !navigator.locks) {
+      return
+    }
     let ignore = false
-
-    async function refresh() {
-      try {
-        const { refreshToken } = session.tokens
-        const { status, tokens } = await refreshSession(refreshToken)
-        if (ignore) return
-
-        if (status === 401) {
-          ignoreSavedSession.current = !clearSession()
-          setNotice(ignoreSavedSession.current ? removeError : '')
-          setSession(null)
-          if (!profilePath) {
-            window.history.replaceState({ discardSession: ignoreSavedSession.current }, '', '/login')
-            setPath('/login')
-          } else {
-            window.history.replaceState({ discardSession: ignoreSavedSession.current }, '')
-          }
-        } else if (tokens) {
-          const updated = saveSession(session.user, tokens)
-          ignoreSavedSession.current = !updated.saved
-          setNotice(updated.saved ? '' : storageError)
-          setSession(updated.session)
-          setNow(Date.now())
-        } else {
-          setRefreshError(true)
-        }
-      } catch {
-        if (!ignore) setRefreshError(true)
+    refreshSession().then(result => {
+      if (ignore) {
+        return
       }
-    }
-
-    refresh()
+      if (result.ok || result.status === 401) {
+        setSession(result.session ?? null)
+        setChecking(false)
+        setNow(Date.now())
+        if (expired && !result.ok && !protectedPath) {
+          window.history.replaceState(null, '', '/login')
+          setPath('/login')
+        }
+      } else {
+        setRefreshError(true)
+      }
+    }).catch(() => {
+      if (!ignore) {
+        setRefreshError(true)
+      }
+    })
     return () => { ignore = true }
-  }, [session, expired, refreshError, loggingOut, logoutError, profilePath])
+  }, [checking, expired, attempt, refreshError, loggingOut, logoutError, protectedPath])
 
-  function login({ user, tokens }) {
-    const updated = saveSession(user, tokens)
-    if (!updated.saved) {
-      void requestAuth('logout', { refreshToken: tokens.refreshToken }).catch(() => {})
-      return false
-    }
-    ignoreSavedSession.current = false
-    setNotice('')
-    setSession(updated.session)
+  function login(updated) {
+    setSession(updated)
     setNow(Date.now())
-    const destination = executorId || (catalogPath && user.role === 'CUSTOMER') ? path : hasProfile(user) ? '/profile' : '/'
-    window.history.replaceState(null, '', destination)
-    setPath(destination)
-    return true
+    setRefreshError(false)
+    const destination = executorId || (catalogPath && updated.user.role === 'CUSTOMER') ? path : hasProfile(updated.user) ? '/profile' : '/'
+    if (destination !== path) {
+      window.history.replaceState(null, '', destination)
+      setPath(destination)
+    }
   }
 
   async function logout() {
-    if (loggingOut) return
+    if (loggingOut) {
+      return
+    }
     setLoggingOut(true)
     setLogoutError('')
     try {
-      const response = await requestAuth('logout', { refreshToken: session.tokens.refreshToken })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-
-      ignoreSavedSession.current = !clearSession()
-      setNotice(ignoreSavedSession.current ? removeError : '')
+      const result = await logoutSession()
+      if (!result.ok) {
+        throw new Error('Logout failed')
+      }
       setSession(null)
+      setChecking(false)
       setRefreshError(false)
-      window.history.replaceState({ discardSession: ignoreSavedSession.current }, '', '/login')
+      window.history.replaceState(null, '', '/login')
       setPath('/login')
     } catch {
       setLogoutError('Не удалось завершить сеанс на сервере. Повторите выход.')
@@ -136,16 +142,26 @@ export default function App() {
     }
   }
 
+  if (checking) {
+    return <div className="registration"><main className="login-main registration-panel">
+      {!navigator.locks ? <p role="alert">Для входа нужен современный браузер. Откройте сайт через HTTPS или localhost.</p>
+        : refreshError ? <>
+          <p role="alert">Не удалось проверить сеанс. Проверьте подключение и повторите попытку.</p>
+          <button type="button" onClick={() => setRefreshError(false)}>Повторить</button>
+        </> : <p role="status">Проверяем сеанс…</p>}
+    </main></div>
+  }
+
   if (session) {
     const showProfile = executorId || hasProfile(session.user)
     return (
       <div className="registration">
         <AccountHeader user={session.user} path={path} logout={logout} loggingOut={loggingOut} />
         {showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
-          refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError || notice} />
+          refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showProfile ? <ProfilePage key={JSON.stringify([session.user.id, executorId])}
           session={session} executorId={executorId} expired={expired} refreshError={refreshError}
-          retryRefresh={() => setRefreshError(false)} notice={logoutError || notice} /> : <main className="registration-main">
+          retryRefresh={() => setRefreshError(false)} notice={logoutError} /> : <main className="registration-main">
           <h1>Личный кабинет</h1>
           <div className="registration-panel registration-fields">
             {logoutError ? (
@@ -161,15 +177,15 @@ export default function App() {
                 <p>{roleNames[session.user.role]}</p>
               </>
             )}
-            {notice && <p className="registration-error" role="alert">{notice}</p>}
+
           </div>
         </main>}
       </div>
     )
   }
 
-  if (profilePath || ['/login', '/login/'].includes(path)) return <Login onLogin={login} notice={notice} />
-  if (['/register', '/register/'].includes(path)) return <Registration />
+  if (protectedPath || ['/login', '/login/'].includes(path)) { return <Login onLogin={login} /> }
+  if (['/register', '/register/'].includes(path)) { return <Registration /> }
   return <HealthPage />
 }
 

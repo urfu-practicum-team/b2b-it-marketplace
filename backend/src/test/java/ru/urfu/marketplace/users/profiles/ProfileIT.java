@@ -1,6 +1,7 @@
 package ru.urfu.marketplace.users.profiles;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.servlet.http.Cookie;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static ru.urfu.marketplace.users.identity.AuthTestRequests.authPost;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -50,6 +52,7 @@ class ProfileIT {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired AccountSecurityService accounts;
+    private final Map<String, Cookie> refreshCookies = new java.util.HashMap<>();
 
     @Test
     void customerBrowsesActiveExecutorsAndFiltersByEverySelectedSkill() throws Exception {
@@ -304,18 +307,22 @@ class ProfileIT {
         if (role.equals("CUSTOMER")) {
             request.put("company", Map.of("name", "Before"));
         }
-        return body(auth("register", request).andExpect(status().isCreated()));
+        var registration = auth("register", request).andExpect(status().isCreated());
+        var user = body(registration);
+        refreshCookies.put(user.at("/user/id").asText(),
+                registration.andReturn().getResponse().getCookie("marketplace_refresh"));
+        return user;
     }
 
     private JsonNode loginAgain(JsonNode user) throws Exception {
-        auth("logout", Map.of("refreshToken", user.at("/tokens/refreshToken").asText()))
+        mvc.perform(authPost(mvc, "logout").cookie(refreshCookies.get(user.at("/user/id").asText())))
                 .andExpect(status().isNoContent());
         return body(auth("login", Map.of("email", user.at("/user/email").asText(), "password", "password123"))
                 .andExpect(status().isOk()));
     }
 
     private ResultActions auth(String action, Object data) throws Exception {
-        return mvc.perform(post("/api/v1/auth/" + action).contentType(APPLICATION_JSON)
+        return mvc.perform(authPost(mvc, action).contentType(APPLICATION_JSON)
                 .content(json.writeValueAsBytes(data)));
     }
 

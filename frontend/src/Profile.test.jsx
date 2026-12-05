@@ -2,17 +2,18 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
-import { saveSession } from './auth.js'
+import { mockAuthServer } from './__tests__/mockAuthServer.js'
+import { clearSession, saveSession } from './auth.js'
 
 const user = { id: 'dcb98d39-0e22-420e-bd47-ab053b233a8d', fullName: 'Анна', role: 'EXECUTOR' }
-const tokens = { accessToken: 'access', refreshToken: 'refresh', expiresIn: 900 }
+const tokens = { accessToken: 'access', expiresIn: 900 }
 const skill = { id: 2, name: 'Java', category: 'Backend' }
 const executor = { userId: user.id, displayName: 'Анна', availability: 'AVAILABLE', skills: [] }
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  sessionStorage.clear()
+  clearSession()
   window.history.replaceState(null, '', '/')
 })
 
@@ -240,8 +241,9 @@ it('после входа по ссылке открывает заказчик�
     .mockResolvedValueOnce(Response.json({ ...executor, headline: 'Инженер', bio: 'Разработка API', experienceYears: 3,
       university: 'Скрытый вуз', isStudent: false,
       skills: [{ skill, level: 'MIDDLE' }] }))
-  vi.stubGlobal('fetch', request)
+  mockAuthServer(request)
   render(<App />)
+  await screen.findByRole('heading', { name: 'Вход' })
   change('Email', 'customer@example.test')
   change('Пароль', 'password')
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))

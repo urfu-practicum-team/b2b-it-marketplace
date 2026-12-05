@@ -2,10 +2,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
+import { clearSession, readSession } from './auth.js'
+import { mockAuthServer } from './__tests__/mockAuthServer.js'
 
 afterEach(() => {
   cleanup()
-  sessionStorage.clear()
+  clearSession()
   vi.unstubAllGlobals()
   window.history.replaceState(null, '', '/')
 })
@@ -13,14 +15,15 @@ afterEach(() => {
 function registered(role) {
   return Response.json({
     user: { id: 'account-id', role, fullName: 'Анна Смирнова' },
-    tokens: { accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900 },
+    tokens: { accessToken: 'access-token', expiresIn: 900 },
   }, { status: 201 })
 }
 
-function openRegistration(request) {
-  vi.stubGlobal('fetch', request)
+async function openRegistration(request) {
+  mockAuthServer(request)
   window.history.replaceState(null, '', '/register')
   render(<App />)
+  await screen.findByRole('heading', { name: 'Регистрация' })
 }
 
 function fillForm(role) {
@@ -35,16 +38,18 @@ it.each([
   ['Исполнитель', 'EXECUTOR'],
 ])('регистрирует участника с ролью %s', async (role, value) => {
   const request = vi.fn().mockResolvedValue(registered(value))
-  openRegistration(request)
+  await openRegistration(request)
   expect(screen.getAllByRole('radio')[0].value).toBe('EXECUTOR')
   expect(screen.getAllByRole('radio')[0].checked).toBe(true)
   fillForm(role)
 
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
 
+  expect(await screen.findByText('Аккаунт создан')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/v1/auth/register', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': 'csrf-test' },
     body: expect.any(String),
   })
   expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
@@ -57,7 +62,8 @@ it.each([
   expect(screen.getByText('anna@example.test')).toBeTruthy()
   expect(screen.getByText(role)).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Перейти в профиль' }).getAttribute('href')).toBe('/profile')
-  expect(JSON.parse(sessionStorage.getItem('marketplace.session')).tokens.accessToken).toBe('access-token')
+  expect(readSession().tokens.accessToken).toBe('access-token')
+  expect(sessionStorage.getItem('marketplace.session')).toBeNull()
   expect(screen.getByRole('link', { name: 'IT Подряд' }).getAttribute('href')).toBe('/')
   expect(screen.queryByLabelText('Пароль')).toBeNull()
 })
@@ -66,7 +72,7 @@ it('сохраняет заполненную форму при конфликт
   const request = vi.fn()
     .mockResolvedValueOnce(new Response(null, { status: 409 }))
     .mockResolvedValueOnce(registered('EXECUTOR'))
-  openRegistration(request)
+  await openRegistration(request)
   fillForm('Исполнитель')
 
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
@@ -92,7 +98,7 @@ it.each([
   [() => Promise.resolve(new Response(null, { status: 500 })), 'Не удалось создать аккаунт. Попробуйте ещё раз.'],
   [() => Promise.reject(new TypeError()), 'Не удалось связаться с сервером. Попробуйте ещё раз.'],
 ])('сохраняет форму, когда отправка завершается ошибкой', async (request, message) => {
-  openRegistration(request)
+  await openRegistration(request)
   fillForm('Заказчик')
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
 
@@ -101,14 +107,14 @@ it.each([
   expect(screen.getByRole('button', { name: 'Создать аккаунт' }).disabled).toBe(false)
 })
 
-it('отключает отправку, пока запрос выполняется', () => {
+it('отключает отправку, пока запрос выполняется', async () => {
   const request = vi.fn().mockImplementation(() => new Promise(() => {}))
-  openRegistration(request)
+  await openRegistration(request)
   fillForm('Заказчик')
 
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
   const button = screen.getByRole('button', { name: 'Создаём аккаунт…' })
   expect(button.matches(':disabled')).toBe(true)
   fireEvent.click(button)
-  expect(request).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
 })

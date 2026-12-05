@@ -6,6 +6,8 @@ x-backend: &backend
     service: backend
   image: marketplace-backend:${RELEASE_SHA:?}
   build: !reset null
+  environment:
+    MARKETPLACE_AUTH_SECURE_COOKIES: "true"
 
 services:
   db:

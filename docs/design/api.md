@@ -10,8 +10,8 @@
 |---|---|
 | Базовый путь | `/api/v1`, JSON (UTF-8) |
 | Аутентификация | `Authorization: Bearer <accessToken>` (JWT, TTL 15 мин) |
-| Обновление токена | `POST /auth/refresh` с текущим refresh JWT атомарно заменяет пару токенов. Сессия истекает через 7 суток после входа или регистрации |
-| Выход | `POST /auth/logout` с refresh JWT отзывает текущую сессию. После ответа клиент удаляет токены. Access JWT действует до исходного срока `exp` |
+| Обновление токена | `POST /auth/refresh` с HttpOnly refresh-cookie атомарно заменяет пару токенов. Сессия истекает через 7 суток после входа или регистрации |
+| Выход | `POST /auth/logout` с refresh-cookie отзывает текущую сессию и очищает cookie. Вкладки удаляют access-токены из памяти. Access JWT действует до исходного срока `exp` |
 | Роли | `CUSTOMER`, `EXECUTOR`, `ADMIN`; роль `ADMIN` через API создать нельзя |
 | Идентификаторы | UUID |
 | Деньги | число с двумя знаками (`100000.00`), валюта RUB |
@@ -159,7 +159,7 @@ sequenceDiagram
 }
 ```
 
-Ответ `201`: `{ "tokens": { "accessToken": "…", "refreshToken": "…", "expiresIn": 900 }, "user": { "id": "…", "role": "CUSTOMER", … } }`
+Ответ `201`: `{ "tokens": { "accessToken": "…", "expiresIn": 900 }, "user": { "id": "…", "role": "CUSTOMER", … } }`
 
 ### Поиск исполнителей
 
@@ -240,10 +240,11 @@ sequenceDiagram
 
 | Метод | Путь | Доступ | Назначение |
 |---|---|---|---|
-| `POST` | `/auth/register` | без JWT | Регистрация заказчика или исполнителя |
-| `POST` | `/auth/login` | без JWT | Вход по email и паролю |
-| `POST` | `/auth/refresh` | без JWT | Обновление пары токенов |
-| `POST` | `/auth/logout` | refresh JWT в теле | Отзыв текущей сессии |
+| `GET` | `/auth/csrf` | без JWT | Получение CSRF-cookie |
+| `POST` | `/auth/register` | CSRF-cookie и заголовок | Регистрация заказчика или исполнителя |
+| `POST` | `/auth/login` | CSRF-cookie и заголовок | Вход по email и паролю |
+| `POST` | `/auth/refresh` | refresh-cookie и CSRF | Обновление пары токенов |
+| `POST` | `/auth/logout` | refresh-cookie и CSRF | Отзыв текущей сессии |
 
 **Users**
 

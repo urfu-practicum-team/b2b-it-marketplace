@@ -2,12 +2,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
-import { saveSession } from './auth.js'
+import { clearSession, saveSession } from './auth.js'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  sessionStorage.clear()
+  clearSession()
   window.history.replaceState(null, '', '/')
 })
 
@@ -18,7 +18,7 @@ it('показывает профили, применяет все выбран�
     { userId: 'two', displayName: 'Павел', experienceYears: 1, hourlyRate: 1000, topSkills: [skills[1]] },
   ]
   saveSession({ id: 'customer', role: 'CUSTOMER', fullName: 'Ирина' },
-    { accessToken: 'access', refreshToken: 'refresh', expiresIn: 900 })
+    { accessToken: 'access', expiresIn: 900 })
   window.history.replaceState(null, '', '/executors')
   vi.stubGlobal('fetch', async (path, options) => {
     expect(options.headers.Authorization).toBe('Bearer access')
