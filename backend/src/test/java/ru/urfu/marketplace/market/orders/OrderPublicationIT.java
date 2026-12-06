@@ -88,6 +88,44 @@ class OrderPublicationIT {
     }
 
     @Test
+    void feedsOnlyPublishedOrdersAndFiltersBeforePagination() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = account("EXECUTOR");
+        var input = orderInput();
+        String term = "Feed-" + UUID.randomUUID();
+        input.put("description", term);
+        input.put("skillIds", List.of(1, 2));
+        var older = publish(customer, input);
+        input.put("budgetMax", 300);
+        input.put("deadlineAt", LocalDate.now().plusDays(4).toString());
+        var newer = publish(customer, input);
+        input.put("skillIds", List.of(1));
+        publish(customer, input);
+        String feed = "/api/v1/orders?q=" + term.toLowerCase(java.util.Locale.ROOT) + "&skillIds=1,2&size=1";
+        mvc.perform(get(feed)).andExpect(status().isUnauthorized());
+        mvc.perform(get(feed).header("Authorization", executor))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(2))
+                .andExpect(jsonPath("$.totalPages").value(2)).andExpect(jsonPath("$.items[0].id").value(newer.toString()))
+                .andExpect(jsonPath("$.items[0].canEdit").value(false)).andExpect(jsonPath("$.items[0].canCancel").value(false));
+        mvc.perform(get(feed + "&page=1").header("Authorization", customer))
+                .andExpect(jsonPath("$.items[0].id").value(older.toString())).andExpect(jsonPath("$.items[0].canEdit").value(true));
+        mvc.perform(get(feed + "&sort=deadlineAt,asc").param("category", "Другое").header("Authorization", executor))
+                .andExpect(jsonPath("$.items[0].id").value(older.toString()));
+        mvc.perform(get(feed + "&sort=budgetMax,desc&budgetFrom=250&budgetTo=300").header("Authorization", executor))
+                .andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(newer.toString()));
+        mvc.perform(get(feed).param("category", "Инфраструктура").header("Authorization", executor))
+                .andExpect(jsonPath("$.items").isEmpty());
+        for (String invalid : List.of("&budgetFrom=2&budgetTo=1", "&sort=title", "&page=-1")) {
+            mvc.perform(get(feed + invalid).header("Authorization", executor)).andExpect(status().isBadRequest());
+        }
+        for (UUID id : List.of(newer, older)) {
+            mvc.perform(post("/api/v1/orders/" + id + "/cancel").header("Authorization", customer)).andExpect(status().isOk());
+        }
+        mvc.perform(get(feed).header("Authorization", executor))
+                .andExpect(jsonPath("$.totalItems").value(0)).andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
     void locatesTheActualPageOfAnOwnedOrderWithoutReorderingIt() throws Exception {
         String customer = account("CUSTOMER");
         var older = publish(customer, orderInput());
@@ -186,6 +224,28 @@ class OrderPublicationIT {
             assertThat(edit.get()).isIn(200, 409);
         }
         assertThat(db.queryForObject("select status from orders where id=?", String.class, id)).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void sortsByTheAvailableBudgetAndPlacesMissingAmountsLast() throws Exception {
+        var customer = account("CUSTOMER");
+        var executor = account("EXECUTOR");
+        var term = UUID.randomUUID().toString();
+        var input = orderInput();
+        input.put("title", term);
+        var ranged = publish(customer, input);
+        input.remove("budgetMax");
+        input.put("budgetMin", 350);
+        var openEnded = publish(customer, input);
+        input.put("budgetMin", 50);
+        var below = publish(customer, input);
+        var unknown = publish(customer, input);
+        db.update("update orders set budget_min = null where id = ?", unknown);
+        mvc.perform(get("/api/v1/orders").param("q", term).param("sort", "budgetMax,desc").header("Authorization", executor))
+                .andExpect(jsonPath("$.items[0].id").value(openEnded.toString()))
+                .andExpect(jsonPath("$.items[1].id").value(ranged.toString()))
+                .andExpect(jsonPath("$.items[2].id").value(below.toString()))
+                .andExpect(jsonPath("$.items[3].id").value(unknown.toString()));
     }
 
     private Map<String, Object> orderInput() {

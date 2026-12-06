@@ -2,6 +2,7 @@ package ru.urfu.marketplace.market.orders.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
@@ -10,7 +11,7 @@ import java.util.UUID;
 import java.util.Optional;
 import java.time.Instant;
 
-public interface OrderRepository extends JpaRepository<MarketOrder, UUID> {
+public interface OrderRepository extends JpaRepository<MarketOrder, UUID>, JpaSpecificationExecutor<MarketOrder> {
     @Query("""
             select o from MarketOrder o where o.customerId = :customerId and o.status <> 'DRAFT'
                 and (:status is null or o.status = :status) order by o.createdAt desc, o.id desc

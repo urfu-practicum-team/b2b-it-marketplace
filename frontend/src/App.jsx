@@ -1,3 +1,4 @@
+import OrderFeed from './OrderFeed.jsx'
 import { useEffect, useState } from 'react'
 import { clearSession, discardLegacySession, logoutSession, readSession, refreshSession, watchAuthChanges } from './auth.js'
 import Login from './Login.jsx'
@@ -29,12 +30,14 @@ export default function App() {
   const executorId = /^\/executors\/([^/]+)\/?$/.exec(path)?.[1]
   const catalogPath = /^\/executors\/?$/.test(path)
   const showCatalog = catalogPath && session?.user.role === 'CUSTOMER'
+  const feedPath = /^\/orders\/?$/.test(path)
+  const showFeed = feedPath && session?.user.role === 'EXECUTOR'
   const myOrders = /^\/orders\/my\/?$/.test(path)
   const editId = /^\/orders\/([^/]+)\/edit\/?$/.exec(path)?.[1]
   const publicationPath = /^\/orders\/new\/?$/.test(path) || myOrders || Boolean(editId)
   const showPublication = publicationPath && session?.user.role === 'CUSTOMER'
-  const protectedPath = ownProfile || Boolean(executorId) || catalogPath || publicationPath
-  const redirectToProfile = hasProfile(session?.user) && !(ownProfile || executorId || showCatalog || showPublication) && !expired
+  const protectedPath = feedPath || ownProfile || Boolean(executorId) || catalogPath || publicationPath
+  const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication) && !expired
 
   useEffect(() => {
     if (redirectToProfile) {
@@ -120,7 +123,9 @@ export default function App() {
     setSession(updated)
     setNow(Date.now())
     setRefreshError(false)
-    const destination = executorId || ((catalogPath || publicationPath) && updated.user.role === 'CUSTOMER') ? path : hasProfile(updated.user) ? '/profile' : '/'
+    const keepPath = executorId || ((catalogPath || publicationPath) && updated.user.role === 'CUSTOMER')
+      || (feedPath && updated.user.role === 'EXECUTOR')
+    const destination = keepPath ? path : hasProfile(updated.user) ? '/profile' : '/'
     if (destination !== path) {
       window.history.replaceState(null, '', destination)
       setPath(destination)
@@ -173,6 +178,8 @@ export default function App() {
             window.history.replaceState(null, '', '/orders/my')
             setPath('/orders/my')
           }}
+          refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
+          : showFeed ? <OrderFeed key={session.user.id} token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />

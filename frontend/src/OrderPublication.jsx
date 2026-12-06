@@ -3,14 +3,13 @@ import DeadlinePicker, { earliestDeadline } from './DeadlinePicker.jsx'
 import OrderSkills from './OrderSkills.jsx'
 import OrderSelect from './OrderSelect.jsx'
 import useOrderResource from './useOrderResource.js'
+import { orderCategories } from './orderCategories.js'
 import './order-publication.css'
-
-const categories = ['Разработка сайтов', 'Интеграции и автоматизация', 'Данные и аналитика', 'Инфраструктура', 'Тестирование', 'Другое']
 
 const baseFields = [
   { name: 'title', label: 'Название задания', maxLength: 200 },
   { name: 'description', label: 'Описание задания', multiline: true },
-  { name: 'category', label: 'Категория', options: categories },
+  { name: 'category', label: 'Категория', options: orderCategories },
   { name: 'budget', label: 'Бюджет, ₽', type: 'number', min: '0.01', max: '999999999999.99', step: '0.01' },
   { name: 'deadlineAt', label: 'Срок выполнения' },
   { name: 'acceptanceCriteria', label: 'Условия приёмки', multiline: true, placeholder: 'Как вы проверите готовую работу?' },

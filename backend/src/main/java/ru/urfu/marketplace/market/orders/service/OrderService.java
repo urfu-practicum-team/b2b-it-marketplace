@@ -14,6 +14,12 @@ import ru.urfu.marketplace.market.orders.repository.OrderRepository;
 import ru.urfu.marketplace.users.profiles.dto.SkillResponse;
 import ru.urfu.marketplace.users.profiles.service.ProfileService;
 
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.domain.Specification;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Locale;
 import java.util.List;
 import java.time.LocalDate;
 import java.util.Set;
@@ -51,9 +57,58 @@ public class OrderService {
             page = Math.toIntExact(orders.countBefore(customerId, status, order.getCreatedAt(), focusId) / size);
         }
         var result = orders.findMine(customerId, status, PageRequest.of(page, size));
+        return orderPage(result, customerId);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public OrderPage published(UUID viewer, String search, String category, Set<Short> skillIds, BigDecimal budgetFrom,
+                               BigDecimal budgetTo, String sort, int page, int size) {
+        if (budgetFrom != null && budgetTo != null && budgetFrom.compareTo(budgetTo) > 0) {
+            throw new InvalidOrderField("budgetTo", "Верхняя граница бюджета ниже нижней.");
+        }
+        Specification<MarketOrder> published = (order, query, cb) -> {
+            if (query.getResultType() != Long.class) {
+                var ordering = switch (sort) {
+                    case "publishedAt,desc" -> cb.desc(order.get("publishedAt"));
+                    case "budgetMax,desc" -> cb.desc(cb.<BigDecimal>coalesce().value(order.<BigDecimal>get("budgetMax"))
+                            .value(order.<BigDecimal>get("budgetMin")).value(BigDecimal.valueOf(-1)));
+                    case "deadlineAt,asc" -> cb.asc(order.get("deadlineAt"));
+                    default -> throw new InvalidOrderField("sort", "Неизвестный порядок сортировки.");
+                };
+                query.orderBy(ordering, cb.desc(order.get("id")));
+            }
+            var conditions = new ArrayList<Predicate>();
+            conditions.add(cb.equal(order.get("status"), "PUBLISHED"));
+            if (search != null && !search.isBlank()) {
+                var term = search.strip().toLowerCase(Locale.ROOT);
+                conditions.add(cb.or(cb.gt(cb.locate(cb.lower(order.get("title")), term), 0),
+                        cb.gt(cb.locate(cb.lower(order.get("description")), term), 0)));
+            }
+            if (category != null && !category.isBlank()) {
+                conditions.add(cb.equal(order.get("category"), category.strip()));
+            }
+            if (skillIds != null) {
+                for (var skill : skillIds) {
+                    conditions.add(cb.isMember(skill, order.get("skillIds")));
+                }
+            }
+            if (budgetFrom != null) {
+                conditions.add(cb.or(cb.greaterThanOrEqualTo(order.get("budgetMax"), budgetFrom),
+                        cb.and(cb.isNull(order.get("budgetMax")), cb.isNotNull(order.get("budgetMin")))));
+            }
+            if (budgetTo != null) {
+                conditions.add(cb.or(cb.lessThanOrEqualTo(order.get("budgetMin"), budgetTo),
+                        cb.and(cb.isNull(order.get("budgetMin")), cb.isNotNull(order.get("budgetMax")))));
+            }
+            return cb.and(conditions.toArray(Predicate[]::new));
+        };
+        return orderPage(orders.findAll(published, PageRequest.of(page, size)), viewer);
+    }
+
+    private OrderPage orderPage(Page<MarketOrder> result, UUID viewer) {
         var skills = result.stream().anyMatch(MarketOrder::hasSkills) ? profiles.skills(null) : List.<SkillResponse>of();
-        var items = result.stream().map(order -> order.response(skills)).toList();
-        return new OrderPage(page, size, result.getTotalElements(), result.getTotalPages(), items);
+        var items = result.stream().map(order -> order.response(skills, order.getCustomerId().equals(viewer))).toList();
+        return new OrderPage(result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages(), items);
     }
 
     @Transactional(readOnly = true)

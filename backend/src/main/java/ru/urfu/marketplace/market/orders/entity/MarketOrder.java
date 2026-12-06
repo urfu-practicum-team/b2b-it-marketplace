@@ -78,10 +78,14 @@ public class MarketOrder {
     public boolean isPublished() { return "PUBLISHED".equals(status); }
 
     public OrderResponse response(List<SkillResponse> skills) {
+        return response(skills, true);
+    }
+
+    public OrderResponse response(List<SkillResponse> skills, boolean owner) {
         return new OrderResponse(id, new OrderCustomer(customerId), title, description, category, acceptanceCriteria, budgetMin, budgetMax,
                 deadlineAt, ndaRequired, status, publishedAt, createdAt,
                 skills.stream().filter(skill -> skillIds.contains(skill.id())).toList(),
-                isPublished(), isPublished());
+                owner && isPublished(), owner && isPublished());
     }
 
     public boolean hasSkills() {
