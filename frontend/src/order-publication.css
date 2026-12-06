@@ -93,6 +93,9 @@
 .order-heading span, .own-order dt { color: var(--muted); font-size: .875rem; }
 .own-order dl { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin: 0; }
 .own-order dd { margin: 0; font-variant-numeric: tabular-nums; }
+.registration-main.order-details { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; max-width: 76ch; }
+.order-details .own-order { gap: 1.5rem; }
+.order-details section p { white-space: pre-wrap; margin: .5rem 0 0; }
 .deadline-picker { position: relative; min-width: 0; }
 .registration .deadline-trigger {
   display: flex;

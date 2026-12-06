@@ -126,6 +126,26 @@ class OrderPublicationIT {
     }
 
     @Test
+    void showsSelectedPublishedOrderAndHidesUnavailableOrders() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = account("EXECUTOR");
+        for (String title : List.of("Первое задание", "Второе задание")) {
+            var input = orderInput();
+            input.put("title", title);
+            input.put("description", "Описание: " + title);
+            var path = "/api/v1/orders/" + publish(customer, input);
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).header("Authorization", executor)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.title").value(title)).andExpect(jsonPath("$.description").value(input.get("description")))
+                    .andExpect(jsonPath("$.budgetMin").value(100)).andExpect(jsonPath("$.deadlineAt").value(input.get("deadlineAt")))
+                    .andExpect(jsonPath("$.acceptanceCriteria").value("Критерии")).andExpect(jsonPath("$.canEdit").value(false));
+            mvc.perform(post(path + "/cancel").header("Authorization", customer)).andExpect(status().isOk());
+            mvc.perform(get(path).header("Authorization", executor)).andExpect(status().isNotFound());
+        }
+        mvc.perform(get("/api/v1/orders/" + UUID.randomUUID()).header("Authorization", executor)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void locatesTheActualPageOfAnOwnedOrderWithoutReorderingIt() throws Exception {
         String customer = account("CUSTOMER");
         var older = publish(customer, orderInput());

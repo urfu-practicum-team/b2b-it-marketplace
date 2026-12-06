@@ -4,9 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
 import { clearSession, saveSession } from './auth.js'
 
-function openFeed() {
+function openFeed(path = '/orders') {
   saveSession({ id: 'performer', role: 'EXECUTOR', fullName: 'Ирина' }, { accessToken: 'access', expiresIn: 900 })
-  window.history.replaceState(null, '', '/orders')
+  window.history.replaceState(null, '', path)
   render(<App />)
 }
 
@@ -36,6 +36,42 @@ it('показывает исполнителю условия задания и
   fireEvent.click(screen.getByRole('button', { name: 'Вперёд' }))
   expect(await screen.findByRole('heading', { name: 'Проверить интеграцию' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Вперёд' }).disabled).toBe(true)
+})
+
+it('открывает каждое задание из каталога по его прямой ссылке', async () => {
+  const items = ['Первое задание', 'Второе задание'].map((title, index) => ({
+    id: 'id-' + index, title, description: 'Полный текст ' + index, acceptanceCriteria: 'Проверка ' + index,
+    budgetMin: 15000, deadlineAt: '2027-01-19', skills: [],
+  }))
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    if (url === '/api/v1/orders?page=0') {
+      return Response.json({ items, totalPages: 1, totalItems: items.length })
+    }
+    return Response.json(items.find(item => url === '/api/v1/orders/' + item.id))
+  }))
+  openFeed()
+  const paths = []
+  for (const item of items) {
+    const link = await screen.findByRole('link', { name: item.title })
+    paths.push(link.getAttribute('href'))
+  }
+  for (const [index, path] of paths.entries()) {
+    cleanup()
+    openFeed(path)
+    const item = items[index]
+    expect(await screen.findByRole('heading', { level: 1, name: item.title })).toBeTruthy()
+    expect(screen.getByText(item.description)).toBeTruthy()
+    expect(screen.getByText(item.acceptanceCriteria)).toBeTruthy()
+    expect(screen.getByText('19.01.2027')).toBeTruthy()
+    expect(screen.getByText(/15\s000/)).toBeTruthy()
+  }
+})
+
+it('показывает сообщение и путь в каталог для отсутствующего задания', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })))
+  openFeed('/orders/missing')
+  expect(await screen.findByRole('heading', { name: 'Задание не найдено' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'К списку заданий' }).getAttribute('href')).toBe('/orders')
 })
 
 it('при сбое позволяет повторить запрос и показывает сообщение для пустого списка', async () => {

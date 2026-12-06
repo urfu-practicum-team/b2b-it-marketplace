@@ -1,4 +1,5 @@
 import OrderFeed from './OrderFeed.jsx'
+import OrderDetails from './OrderDetails.jsx'
 import { useEffect, useState } from 'react'
 import { clearSession, discardLegacySession, logoutSession, readSession, refreshSession, watchAuthChanges } from './auth.js'
 import Login from './Login.jsx'
@@ -31,12 +32,14 @@ export default function App() {
   const catalogPath = /^\/executors\/?$/.test(path)
   const showCatalog = catalogPath && session?.user.role === 'CUSTOMER'
   const feedPath = /^\/orders\/?$/.test(path)
-  const showFeed = feedPath && session?.user.role === 'EXECUTOR'
   const myOrders = /^\/orders\/my\/?$/.test(path)
   const editId = /^\/orders\/([^/]+)\/edit\/?$/.exec(path)?.[1]
   const publicationPath = /^\/orders\/new\/?$/.test(path) || myOrders || Boolean(editId)
+  const detailId = publicationPath ? null : /^\/orders\/([^/]+)\/?$/.exec(path)?.[1]
+  const executorOrdersPath = feedPath || Boolean(detailId)
+  const showFeed = executorOrdersPath && session?.user.role === 'EXECUTOR'
   const showPublication = publicationPath && session?.user.role === 'CUSTOMER'
-  const protectedPath = feedPath || ownProfile || Boolean(executorId) || catalogPath || publicationPath
+  const protectedPath = executorOrdersPath || ownProfile || Boolean(executorId) || catalogPath || publicationPath
   const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication) && !expired
 
   useEffect(() => {
@@ -124,7 +127,7 @@ export default function App() {
     setNow(Date.now())
     setRefreshError(false)
     const keepPath = executorId || ((catalogPath || publicationPath) && updated.user.role === 'CUSTOMER')
-      || (feedPath && updated.user.role === 'EXECUTOR')
+      || (executorOrdersPath && updated.user.role === 'EXECUTOR')
     const destination = keepPath ? path : hasProfile(updated.user) ? '/profile' : '/'
     if (destination !== path) {
       window.history.replaceState(null, '', destination)
@@ -168,6 +171,7 @@ export default function App() {
   if (session) {
     const showProfile = executorId || hasProfile(session.user)
     const OrderScreen = myOrders ? MyOrders : editId ? EditOrder : OrderPublication
+    const ExecutorOrderScreen = detailId ? OrderDetails : OrderFeed
     return (
       <div className="registration">
         <AccountHeader user={session.user} path={path} logout={logout} loggingOut={loggingOut} />
@@ -179,7 +183,7 @@ export default function App() {
             setPath('/orders/my')
           }}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
-          : showFeed ? <OrderFeed key={session.user.id} token={expired ? null : session.tokens.accessToken}
+          : showFeed ? <ExecutorOrderScreen key={session.user.id + path} orderId={detailId} token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />

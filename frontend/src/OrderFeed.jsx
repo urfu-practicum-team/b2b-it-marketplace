@@ -119,7 +119,7 @@ export default function OrderFeed({ token, notice, refreshError, retryRefresh })
             </div> : <p>Пока нет опубликованных заданий.</p>)}
             {data.totalItems > 0 && data.items.length === 0 && <p>На этой странице больше нет заданий. <button onClick={() => setPage(0)}>На первую страницу</button></p>}
             {data.items.map(order => <article key={order.id} className="own-order">
-              <div className="order-heading"><h2>{order.title}</h2><span>{order.category}</span></div>
+              <div className="order-heading"><h2><a className="profile-link" href={'/orders/' + order.id}>{order.title}</a></h2><span>{order.category}</span></div>
               <p className="order-excerpt">{order.description}</p>
               <OrderTerms order={order} />
             </article>)}
