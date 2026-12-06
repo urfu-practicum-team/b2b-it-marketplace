@@ -1,14 +1,13 @@
 name: b2b-it-marketplace
 services:
   db:
-    image: postgres:17-alpine
+    build: ./db
     restart: unless-stopped
     environment:
       POSTGRES_DB: marketplace
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./db/init-app.sh:/docker-entrypoint-initdb.d/10-init-app.sh:ro
     secrets:
       - postgres_password
       - marketplace_app_password
