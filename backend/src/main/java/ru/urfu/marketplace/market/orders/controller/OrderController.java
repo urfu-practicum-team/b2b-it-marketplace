@@ -60,6 +60,12 @@ public class OrderController {
         return orders.published(user.id(), q, category, skillIds, budgetFrom, budgetTo, sort, page, size);
     }
 
+    @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
+    public OrderResponse published(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
+        return orders.published(user.id(), id);
+    }
+
     @GetMapping("/my")
     @PreAuthorize("hasRole('CUSTOMER')")
     public OrderPage mine(@AuthenticationPrincipal CurrentUser user, @RequestParam(required = false) String status,

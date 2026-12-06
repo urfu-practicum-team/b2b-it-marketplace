@@ -105,6 +105,13 @@ public class OrderService {
         return orderPage(orders.findAll(published, PageRequest.of(page, size)), viewer);
     }
 
+    @Transactional(readOnly = true)
+    public OrderResponse published(UUID viewer, UUID id) {
+        var order = orders.findById(id).filter(MarketOrder::isPublished)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return order.response(order.hasSkills() ? profiles.skills(null) : List.of(), order.getCustomerId().equals(viewer));
+    }
+
     private OrderPage orderPage(Page<MarketOrder> result, UUID viewer) {
         var skills = result.stream().anyMatch(MarketOrder::hasSkills) ? profiles.skills(null) : List.<SkillResponse>of();
         var items = result.stream().map(order -> order.response(skills, order.getCustomerId().equals(viewer))).toList();
