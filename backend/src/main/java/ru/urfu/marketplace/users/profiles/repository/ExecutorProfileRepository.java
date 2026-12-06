@@ -14,6 +14,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface ExecutorProfileRepository extends JpaRepository<ExecutorProfile, UUID> {
+    boolean existsByUserIdAndVerificationStatus(UUID userId, String verificationStatus);
+
     @Query("""
             select p from ExecutorProfile p join UserAccount u on u.id = p.userId
             where u.status = ACTIVE and u.role = EXECUTOR

@@ -268,6 +268,120 @@ class OrderPublicationIT {
                 .andExpect(jsonPath("$.items[3].id").value(unknown.toString()));
     }
 
+    @Test
+    void acceptsVerifiedProposalsAndShowsBothOffersOnlyToTheOrderOwner() throws Exception {
+        String customer = account("CUSTOMER");
+        String first = account("EXECUTOR");
+        String second = account("EXECUTOR");
+        String orderPath = "/api/v1/orders/" + publish(customer, orderInput());
+        String proposals = orderPath + "/proposals";
+        submit(proposals, first, 125, 3).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("VERIFICATION_REQUIRED"));
+        mvc.perform(get(orderPath).header("Authorization", first))
+                .andExpect(jsonPath("$.proposalAvailability").value("VERIFICATION_REQUIRED"));
+        verifyExecutor(first, "Анна");
+        verifyExecutor(second, "Пётр");
+        mvc.perform(get(orderPath).header("Authorization", first))
+                .andExpect(jsonPath("$.proposalAvailability").value("AVAILABLE"));
+        submit(proposals, customer, 125, 3).andExpect(status().isForbidden());
+        submit(proposals, first, 0, 3).andExpect(status().isBadRequest());
+        submit(proposals, first, 125, 1.5).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.details[0].field").value("durationDays"));
+        submit(proposals, first, 125, 0).andExpect(status().isBadRequest());
+        var start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<Integer> sameOffer = () -> {
+            start.await();
+            return submit(proposals, first, 125, 3).andReturn().getResponse().getStatus();
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(sameOffer);
+            var two = pool.submit(sameOffer);
+            start.countDown();
+            assertThat(List.of(one.get(), two.get())).containsExactlyInAnyOrder(201, 409);
+        }
+        mvc.perform(get(orderPath).header("Authorization", first))
+                .andExpect(jsonPath("$.proposalAvailability").value("PROPOSAL_EXISTS"));
+        submit(proposals, second, 180.55, 2).andExpect(status().isCreated());
+        mvc.perform(get(proposals)).andExpect(status().isUnauthorized());
+        mvc.perform(get(proposals).header("Authorization", first)).andExpect(status().isForbidden());
+        mvc.perform(get(proposals).header("Authorization", account("CUSTOMER"))).andExpect(status().isForbidden());
+        mvc.perform(get(proposals).header("Authorization", customer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].executor.displayName").value("Пётр"))
+                .andExpect(jsonPath("$[0].price").value(180.55)).andExpect(jsonPath("$[0].durationDays").value(2))
+                .andExpect(jsonPath("$[1].executor.displayName").value("Анна"))
+                .andExpect(jsonPath("$[1].price").value(125)).andExpect(jsonPath("$[1].durationDays").value(3));
+        mvc.perform(post(orderPath + "/cancel").header("Authorization", customer)).andExpect(status().isOk());
+        submit(proposals, first, 130, 4).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ORDER_CLOSED"));
+    }
+
+    @Test
+    void showsPublicCustomerDetailsOrderCountsAndOnlyMyPaginatedProposals() throws Exception {
+        var customer = account("CUSTOMER");
+        var author = account("EXECUTOR");
+        var other = account("EXECUTOR");
+        verifyExecutor(author, "Анна");
+        verifyExecutor(other, "Пётр");
+        var input = orderInput();
+        input.put("title", "Первое");
+        var first = publish(customer, input);
+        input.put("title", "Второе");
+        var second = publish(customer, input);
+        db.update("""
+                update customer_profiles set company_website = 'https://company.test', company_inn = '1234567890'
+                where user_id = (select customer_id from orders where id = ?)
+                """, first);
+        var path = "/api/v1/orders/" + first;
+        var details = mvc.perform(get(path).header("Authorization", author)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.customer.fullName").value("First Name"))
+                .andExpect(jsonPath("$.customer.companyName").value("Company"))
+                .andExpect(jsonPath("$.customer.companyWebsite").value("https://company.test"))
+                .andExpect(jsonPath("$.proposalsCount").value(0)).andReturn().getResponse();
+        var publicCustomer = json.readTree(details.getContentAsByteArray()).get("customer");
+        assertThat(publicCustomer.size()).isEqualTo(4);
+        var mine = "/api/v1/proposals/my";
+        mvc.perform(get(mine)).andExpect(status().isUnauthorized());
+        mvc.perform(get(mine).header("Authorization", customer)).andExpect(status().isForbidden());
+        mvc.perform(get(mine).header("Authorization", author)).andExpect(jsonPath("$.items").isEmpty());
+        submit(path + "/proposals", author, 125, 3).andExpect(status().isCreated());
+        submit(path + "/proposals", other, 199, 1).andExpect(status().isCreated());
+        submit("/api/v1/orders/" + second + "/proposals", author, 150.25, 4).andExpect(status().isCreated());
+        mvc.perform(post(path + "/cancel").header("Authorization", customer)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/orders/my").header("Authorization", customer))
+                .andExpect(jsonPath("$.items[0].proposalsCount").value(1))
+                .andExpect(jsonPath("$.items[1].proposalsCount").value(2));
+        mvc.perform(get(mine + "?size=1&status=PENDING").header("Authorization", author))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.totalItems").value(2)).andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.items[0].orderTitle").value("Второе"))
+                .andExpect(jsonPath("$.items[0].orderStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.items[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.items[0].price").value(150.25)).andExpect(jsonPath("$.items[0].durationDays").value(4));
+        mvc.perform(get(mine + "?size=1&page=1").header("Authorization", author))
+                .andExpect(jsonPath("$.items[0].orderTitle").value("Первое"))
+                .andExpect(jsonPath("$.items[0].orderStatus").value("CANCELLED"))
+                .andExpect(jsonPath("$.items[0].price").value(125));
+        mvc.perform(get(mine).header("Authorization", other)).andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].price").value(199));
+        mvc.perform(get(mine + "?status=ACCEPTED").header("Authorization", author)).andExpect(jsonPath("$.items").isEmpty());
+        for (String invalid : List.of("page=-1", "size=0", "size=101", "status=INVALID")) {
+            mvc.perform(get(mine + "?" + invalid).header("Authorization", author)).andExpect(status().isBadRequest());
+        }
+    }
+
+    private void verifyExecutor(String bearer, String name) throws Exception {
+        var response = mvc.perform(get("/api/v1/executors/me").header("Authorization", bearer))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var id = UUID.fromString(json.readTree(response.getContentAsByteArray()).get("userId").asText());
+        db.update("update executor_profiles set verification_status = 'VERIFIED', display_name = ? where user_id = ?", name, id);
+    }
+
+    private ResultActions submit(String path, String bearer, Number price, Number days) throws Exception {
+        var input = Map.of("coverLetter", "Выполню работу и проверю интеграцию", "price", price, "durationDays", days);
+        return mvc.perform(post(path).header("Authorization", bearer).contentType(APPLICATION_JSON).content(json.writeValueAsBytes(input)));
+    }
+
     private Map<String, Object> orderInput() {
         return new HashMap<>(Map.of("title", "Задание", "description", "Описание", "category", "Другое",
                 "budgetMin", 100, "budgetMax", 200, "deadlineAt", LocalDate.now().plusDays(3).toString(),

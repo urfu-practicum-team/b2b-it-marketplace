@@ -6,7 +6,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.urfu.marketplace.users.profiles.dto.CustomerProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.CustomerProfileUpdate;
+import ru.urfu.marketplace.users.profiles.dto.CustomerSummary;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorPage;
+import ru.urfu.marketplace.users.profiles.dto.ExecutorSummary;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileUpdate;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillInput;
@@ -51,6 +53,10 @@ public class ProfileService {
         return findCustomer(userId).toResponse();
     }
 
+    public Map<UUID, CustomerSummary> customerSummaries(List<UUID> ids) {
+        return customers.summaries(ids).stream().collect(Collectors.toMap(CustomerSummary::userId, Function.identity()));
+    }
+
     @Transactional
     public CustomerProfileResponse updateCustomer(UUID userId, CustomerProfileUpdate update) {
         var profile = findCustomer(userId);
@@ -64,6 +70,15 @@ public class ProfileService {
 
     public ExecutorProfileResponse executor(UUID userId) {
         return executors.findById(userId).orElseThrow(ProfileNotFound::new).toResponse(portfolio.list(userId));
+    }
+
+    public Map<UUID, ExecutorSummary> executorSummaries(List<UUID> userIds) {
+        return executors.findAllById(userIds).stream().map(ExecutorProfile::toSummary)
+                .collect(Collectors.toMap(ExecutorSummary::userId, Function.identity()));
+    }
+
+    public boolean isVerified(UUID executorId) {
+        return executors.existsByUserIdAndVerificationStatus(executorId, "VERIFIED");
     }
 
     public ExecutorPage catalog(Set<Short> skillIds, Map<Short, SkillLevel> minimumLevels,

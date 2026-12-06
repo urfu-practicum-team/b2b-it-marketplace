@@ -11,6 +11,7 @@ import ru.urfu.marketplace.market.orders.dto.OrderPage;
 import ru.urfu.marketplace.market.orders.dto.OrderResponse;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
 import ru.urfu.marketplace.market.orders.repository.OrderRepository;
+import ru.urfu.marketplace.market.proposals.service.ProposalService;
 import ru.urfu.marketplace.users.profiles.dto.SkillResponse;
 import ru.urfu.marketplace.users.profiles.service.ProfileService;
 
@@ -33,15 +34,18 @@ public class OrderService {
     private static final Set<String> STATUSES = Set.of("PUBLISHED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "BLOCKED");
     private final OrderRepository orders;
     private final ProfileService profiles;
+    private final ProposalService proposals;
 
-    public OrderService(OrderRepository orders, ProfileService profiles) {
+    public OrderService(OrderRepository orders, ProfileService profiles, ProposalService proposals) {
         this.orders = orders;
         this.profiles = profiles;
+        this.proposals = proposals;
     }
 
     public OrderResponse publish(UUID customerId, OrderInput input) {
         var skills = validate(input, null);
-        return orders.save(new MarketOrder(customerId, input)).response(skills);
+        var order = orders.save(new MarketOrder(customerId, input));
+        return order.response(skills, true, profiles.customerSummaries(List.of(customerId)).get(customerId), 0);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -109,32 +113,46 @@ public class OrderService {
     public OrderResponse published(UUID viewer, UUID id) {
         var order = orders.findById(id).filter(MarketOrder::isPublished)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        return order.response(order.hasSkills() ? profiles.skills(null) : List.of(), order.getCustomerId().equals(viewer));
+        return response(order, viewer);
     }
 
     private OrderPage orderPage(Page<MarketOrder> result, UUID viewer) {
         var skills = result.stream().anyMatch(MarketOrder::hasSkills) ? profiles.skills(null) : List.<SkillResponse>of();
-        var items = result.stream().map(order -> order.response(skills, order.getCustomerId().equals(viewer))).toList();
+        var items = responses(result.getContent(), skills, viewer);
         return new OrderPage(result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages(), items);
+    }
+
+    private List<OrderResponse> responses(List<MarketOrder> records, List<SkillResponse> skills, UUID viewer) {
+        if (records.isEmpty()) {
+            return List.of();
+        }
+        var customers = profiles.customerSummaries(records.stream().map(MarketOrder::getCustomerId).distinct().toList());
+        var counts = proposals.counts(records.stream().map(MarketOrder::getId).toList());
+        return records.stream().map(order -> order.response(skills, order.getCustomerId().equals(viewer),
+                customers.get(order.getCustomerId()), counts.getOrDefault(order.getId(), 0L))).toList();
+    }
+
+    private OrderResponse response(MarketOrder order, UUID viewer) {
+        return responses(List.of(order), order.hasSkills() ? profiles.skills(null) : List.of(), viewer).getFirst();
     }
 
     @Transactional(readOnly = true)
     public OrderResponse mine(UUID customerId, UUID id) {
         var order = owned(customerId, id, false);
-        return order.response(order.hasSkills() ? profiles.skills(null) : List.of());
+        return response(order, customerId);
     }
 
     public OrderResponse edit(UUID customerId, UUID id, OrderInput input) {
         var order = owned(customerId, id, true);
         var skills = validate(input, order.getCategory());
         order.update(input);
-        return order.response(skills);
+        return responses(List.of(order), skills, customerId).getFirst();
     }
 
     public OrderResponse cancel(UUID customerId, UUID id) {
         var order = owned(customerId, id, true);
         order.cancel();
-        return order.response(order.hasSkills() ? profiles.skills(null) : List.of());
+        return response(order, customerId);
     }
 
     private MarketOrder owned(UUID customerId, UUID id, boolean forChange) {

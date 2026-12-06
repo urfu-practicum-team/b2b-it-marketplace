@@ -14,6 +14,9 @@ import ru.urfu.marketplace.market.orders.dto.OrderInput;
 import ru.urfu.marketplace.market.orders.dto.OrderPage;
 import ru.urfu.marketplace.market.orders.service.InvalidOrderField;
 import ru.urfu.marketplace.market.orders.dto.OrderResponse;
+import ru.urfu.marketplace.market.orders.dto.PublishedOrderDetails;
+import ru.urfu.marketplace.market.proposals.service.ProposalService;
+import ru.urfu.marketplace.users.identity.entity.UserRole;
 import ru.urfu.marketplace.market.orders.service.OrderService;
 import ru.urfu.marketplace.users.identity.service.CurrentUser;
 
@@ -27,9 +30,11 @@ import java.util.UUID;
 @RequestMapping("/api/v1/orders")
 public class OrderController {
     private final OrderService orders;
+    private final ProposalService proposals;
 
-    public OrderController(OrderService orders) {
+    public OrderController(OrderService orders, ProposalService proposals) {
         this.orders = orders;
+        this.proposals = proposals;
     }
 
     @PostMapping
@@ -62,8 +67,10 @@ public class OrderController {
 
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
-    public OrderResponse published(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
-        return orders.published(user.id(), id);
+    public PublishedOrderDetails published(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
+        var order = orders.published(user.id(), id);
+        var availability = user.role() == UserRole.EXECUTOR ? proposals.availability(user.id(), id) : null;
+        return new PublishedOrderDetails(order, availability);
     }
 
     @GetMapping("/my")
