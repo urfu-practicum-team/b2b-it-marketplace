@@ -15,10 +15,11 @@ CREATE TABLE proposals (                       -- отклик исполнит�
     status        VARCHAR(16)   NOT NULL DEFAULT 'PENDING'
                   CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'WITHDRAWN')),
     created_at    TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    UNIQUE (order_id, executor_id)             -- один отклик на заказ
+    updated_at    TIMESTAMPTZ   NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_proposals_executor ON proposals (executor_id, status);
+CREATE UNIQUE INDEX ux_proposals_pending ON proposals (order_id, executor_id) WHERE status = 'PENDING';
+CREATE INDEX ix_proposals_order ON proposals (order_id, created_at DESC);
+CREATE INDEX ix_proposals_executor_created ON proposals (executor_id, created_at DESC, id);
 
 CREATE TABLE deals (
     id                UUID          PRIMARY KEY DEFAULT gen_random_uuid(),

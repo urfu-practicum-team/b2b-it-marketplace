@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
 import { clearSession, saveSession } from './auth.js'
@@ -15,6 +15,75 @@ afterEach(() => {
   clearSession()
   vi.unstubAllGlobals()
   window.history.replaceState(null, '', '/')
+})
+
+it('отправляет предложение с ценой и сроком из карточки задания', async () => {
+  const requests = []
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+    if (url === '/api/v1/orders/work/proposals') {
+      requests.push(JSON.parse(options.body))
+      return Response.json({}, { status: 201 })
+    }
+    return Response.json({ id: 'work', title: 'Интеграция', skills: [], proposalAvailability: 'AVAILABLE' })
+  }))
+  openFeed('/orders/work')
+  fireEvent.change(await screen.findByLabelText('Предложение'), { target: { value: 'Сделаю интеграцию и проведу тестирование.' } })
+  fireEvent.change(screen.getByLabelText('Цена, ₽'), { target: { value: '150.25' } })
+  fireEvent.change(screen.getByLabelText('Срок, дней'), { target: { value: '3' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить отклик' }))
+  expect(await screen.findByText('Ваш отклик отправлен.')).toBeTruthy()
+  expect(requests).toEqual([{ coverLetter: 'Сделаю интеграцию и проведу тестирование.', price: 150.25, durationDays: 3 }])
+})
+
+it.each([
+  ['PROPOSAL_EXISTS', 'Ваш отклик отправлен.'],
+  ['VERIFICATION_REQUIRED', 'Чтобы откликнуться, нужно подтвердить квалификацию.'],
+])('восстанавливает доступность формы из карточки: %s', async (availability, message) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    id: 'work', title: 'Интеграция', skills: [], proposalAvailability: availability,
+  })))
+  openFeed('/orders/work')
+  expect(await screen.findByText(message)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Отправить отклик' })).toBeNull()
+})
+
+it.each([
+  ['Аудит', 'https://audit.test', 'Аудит', true],
+  ['', 'javascript:alert(1)', 'Анна', false],
+  [null, 'https://user:pass@company.test', 'Анна', false],
+])('показывает заказчика и только безопасный сайт: %s %s', async (companyName, companyWebsite, name, hasLink) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ title: 'Сверка', skills: [],
+    customer: { companyName, fullName: 'Анна', companyWebsite }, proposalAvailability: 'AVAILABLE' })))
+  openFeed('/orders/work')
+  expect(await screen.findByText(name)).toBeTruthy()
+  expect(Boolean(screen.queryByRole('link', { name: 'Сайт компании' }))).toBe(hasLink)
+})
+
+it('открывает свои отклики с фильтром и страницами, сохраняет закрытое задание без ссылки', async () => {
+  const urls = []
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    urls.push(url)
+    if (url.includes('status=ACCEPTED')) {
+      return Response.json({ items: [], totalPages: 0 })
+    }
+    const closed = url.includes('page=1')
+    return Response.json({ items: [{ id: 'offer', orderId: 'work', orderTitle: closed ? 'Закрытое задание' : 'Открытое задание',
+      orderStatus: closed ? 'CANCELLED' : 'PUBLISHED', status: 'PENDING', price: 180.5, durationDays: 2 }], totalPages: 2 })
+  }))
+  openFeed('/proposals/my')
+  expect(await screen.findByRole('link', { name: 'Открытое задание' })).toHaveProperty('pathname', '/orders/work')
+  expect(within(screen.getByRole('article')).getByText('На рассмотрении')).toBeTruthy()
+  expect(screen.getByText(/180,5/)).toBeTruthy()
+  expect(screen.getByText('2 дня')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Меню аккаунта: Ирина' }))
+  expect(screen.getByRole('link', { name: 'Мои отклики' }).getAttribute('aria-current')).toBe('page')
+  fireEvent.click(screen.getByRole('button', { name: 'Вперёд' }))
+  expect(await screen.findByRole('heading', { name: 'Закрытое задание' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Закрытое задание' })).toBeNull()
+  fireEvent.click(screen.getByRole('combobox', { name: 'Статус отклика' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Принят' }))
+  expect(await screen.findByText('Откликов с таким статусом нет.')).toBeTruthy()
+  expect(urls).toEqual(['/api/v1/proposals/my?page=0', '/api/v1/proposals/my?page=1', '/api/v1/proposals/my?page=0&status=ACCEPTED'])
 })
 
 it('показывает исполнителю условия задания и следующую страницу ленты', async () => {

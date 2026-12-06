@@ -98,13 +98,16 @@ export default function MyOrders({ token, notice, refreshError, retryRefresh, sa
           {saved?.id === order.id && <p className="saved-order-note" role="status" id="saved-order-note">{saved.text}</p>}
           <p>{order.description}</p>
           <OrderTerms order={order} />
-          {(order.canEdit || order.canCancel) && <div className="order-actions">
+          <div className="order-actions">
+            {order.proposalsCount > 0
+              ? <a className="order-edit order-proposals-link" href={'/orders/' + order.id}>Посмотреть отклики ({order.proposalsCount})</a>
+              : <span className="order-empty-proposals">Пока нет откликов</span>}
             {order.canEdit && <a className="order-edit" href={'/orders/' + order.id + '/edit'}>Редактировать</a>}
             {order.canCancel && <button type="button" className="order-withdraw" disabled={busy || !token} onClick={event => {
               trigger.current = event.currentTarget
               setConfirming(order)
             }}>Снять с публикации</button>}
-          </div>}
+          </div>
         </article>)}
       {result?.data?.totalPages > 1 && <nav aria-label="Страницы заданий" className="catalog-pager">
         <button type="button" className="account-logout" disabled={busy || page === 0} onClick={() => showPage(page - 1)}>Назад</button>

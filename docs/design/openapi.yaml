@@ -602,7 +602,16 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Order' }
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Order' }
+                  - type: object
+                    properties:
+                      proposalAvailability:
+                        type: string
+                        nullable: true
+                        enum: [AVAILABLE, PROPOSAL_EXISTS, VERIFICATION_REQUIRED, null]
+                        description: Возможность отклика для текущего исполнителя.
         '404': { $ref: '#/components/responses/NotFound' }
     put:
       tags: [Orders]
@@ -662,7 +671,8 @@ paths:
       summary: Откликнуться на заказ
       description: |
         Роль `EXECUTOR`, статус верификации `VERIFIED` (иначе `403 VERIFICATION_REQUIRED`).
-        Один отклик на заказ от одного исполнителя (`409`, если уже есть).
+        Один активный отклик на заказ от одного исполнителя (`409 PROPOSAL_EXISTS`, если уже есть).
+        При закрытии заказа возвращается `409 ORDER_CLOSED`.
       requestBody:
         required: true
         content:
@@ -1816,6 +1826,7 @@ components:
             userId: { type: string, format: uuid }
             fullName: { type: string }
             companyName: { type: string, nullable: true }
+            companyWebsite: { type: string, nullable: true, description: 'Сайт компании, если заказчик указал его в профиле.' }
         title: { type: string }
         description: { type: string }
         category: { type: string }
@@ -1845,7 +1856,7 @@ components:
       properties:
         coverLetter: { type: string, minLength: 20 }
         price: { type: number, exclusiveMinimum: true, minimum: 0, multipleOf: 0.01 }
-        durationDays: { type: integer, minimum: 1 }
+        durationDays: { type: integer, minimum: 1, maximum: 32767 }
     Proposal:
       type: object
       properties:
@@ -1862,7 +1873,15 @@ components:
         - { $ref: '#/components/schemas/PageMeta' }
         - type: object
           properties:
-            items: { type: array, items: { $ref: '#/components/schemas/Proposal' } }
+            items:
+              type: array
+              items:
+                allOf:
+                  - { $ref: '#/components/schemas/Proposal' }
+                  - type: object
+                    properties:
+                      orderTitle: { type: string }
+                      orderStatus: { $ref: '#/components/schemas/OrderStatus' }
 
     # ------------------------------------------------------------ deals
     Deal:

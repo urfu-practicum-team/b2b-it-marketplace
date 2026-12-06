@@ -23,6 +23,35 @@ beforeEach(() => {
   })
 })
 
+it('показывает владельцу условия каждого отклика и ссылки на исполнителей', async () => {
+  const offers = [
+    { id: 'one', coverLetter: 'Сначала настрою стенд.', price: 125.5, durationDays: 2, executor: { userId: 'ann', displayName: 'Анна' } },
+    { id: 'two', coverLetter: 'Начну с проверки API.', price: 180, durationDays: 3, executor: { userId: 'ivan', displayName: 'Иван' } },
+  ]
+  vi.stubGlobal('fetch', vi.fn(async url => Response.json(url.endsWith('/proposals') ? offers : order)))
+  open('/orders/my-order')
+  for (const offer of offers) {
+    const link = await screen.findByRole('link', { name: offer.executor.displayName })
+    expect(link.getAttribute('href')).toBe('/executors/' + offer.executor.userId)
+    const card = within(link.closest('article'))
+    expect(card.getByText(offer.coverLetter)).toBeTruthy()
+    expect(card.getByText(new RegExp(String(offer.price).replace('.', ',')))).toBeTruthy()
+    expect(card.getByText(offer.durationDays + ' дня')).toBeTruthy()
+  }
+})
+
+it('показывает число откликов первым действием и пустое состояние из ответа со списком', async () => {
+  const items = [{ ...order, proposalsCount: 2 }, { ...order, id: 'empty', title: 'Проверка', proposalsCount: 0 }]
+  const request = vi.fn(async () => Response.json({ items, page: 0, totalPages: 1 }))
+  vi.stubGlobal('fetch', request)
+  open('/orders/my')
+  const link = await screen.findByRole('link', { name: 'Посмотреть отклики (2)' })
+  expect(link.parentElement.firstElementChild).toBe(link)
+  expect(link.pathname).toBe('/orders/my-order')
+  expect(screen.getByText('Пока нет откликов')).toBeTruthy()
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
 afterEach(() => {
   cleanup()
   clearSession()

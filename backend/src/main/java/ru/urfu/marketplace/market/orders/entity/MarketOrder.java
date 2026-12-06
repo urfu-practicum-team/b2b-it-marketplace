@@ -2,7 +2,7 @@ package ru.urfu.marketplace.market.orders.entity;
 
 import jakarta.persistence.*;
 import ru.urfu.marketplace.market.orders.dto.OrderInput;
-import ru.urfu.marketplace.market.orders.dto.OrderCustomer;
+import ru.urfu.marketplace.users.profiles.dto.CustomerSummary;
 import ru.urfu.marketplace.market.orders.dto.OrderResponse;
 import ru.urfu.marketplace.users.profiles.dto.SkillResponse;
 
@@ -71,21 +71,19 @@ public class MarketOrder {
     }
 
     public Instant getCreatedAt() { return createdAt; }
+    public UUID getId() { return id; }
+    public String getTitle() { return title; }
     public UUID getCustomerId() { return customerId; }
     public String getStatus() { return status; }
     public String getCategory() { return category; }
 
     public boolean isPublished() { return "PUBLISHED".equals(status); }
 
-    public OrderResponse response(List<SkillResponse> skills) {
-        return response(skills, true);
-    }
-
-    public OrderResponse response(List<SkillResponse> skills, boolean owner) {
-        return new OrderResponse(id, new OrderCustomer(customerId), title, description, category, acceptanceCriteria, budgetMin, budgetMax,
+    public OrderResponse response(List<SkillResponse> skills, boolean owner, CustomerSummary customer, long proposalsCount) {
+        return new OrderResponse(id, customer, title, description, category, acceptanceCriteria, budgetMin, budgetMax,
                 deadlineAt, ndaRequired, status, publishedAt, createdAt,
                 skills.stream().filter(skill -> skillIds.contains(skill.id())).toList(),
-                owner && isPublished(), owner && isPublished());
+                owner && isPublished(), owner && isPublished(), proposalsCount);
     }
 
     public boolean hasSkills() {

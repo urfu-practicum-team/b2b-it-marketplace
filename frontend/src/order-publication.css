@@ -68,8 +68,11 @@
   font: 600 1rem/1.3 "Segoe UI", system-ui, sans-serif;
 }
 .registration .order-edit, .registration .order-keep { border-color: var(--accent); background: var(--surface); color: var(--accent); }
+.registration .order-proposals-link { color: var(--surface); background: var(--accent); }
+.order-empty-proposals { color: var(--muted); align-self: center; }
 .registration .order-edit:hover, .registration .order-edit:focus-visible,
 .registration .order-keep:hover:not(:disabled), .registration .order-keep:focus-visible { background: var(--paper); color: var(--accent); }
+.registration .order-proposals-link:hover, .registration .order-proposals-link:focus-visible { color: var(--surface); background: #57273f; }
 .registration .order-withdraw { background: transparent; color: var(--muted); font-weight: 500; }
 .registration .order-withdraw:hover:not(:disabled), .registration .order-withdraw:focus-visible { background: var(--paper); color: var(--ink); }
 .order-dialog {
@@ -93,7 +96,18 @@
 .order-heading span, .own-order dt { color: var(--muted); font-size: .875rem; }
 .own-order dl { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin: 0; }
 .own-order dd { margin: 0; font-variant-numeric: tabular-nums; }
-.registration-main.order-details { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; max-width: 76ch; }
+.registration-main.order-details { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; width: min(72rem, calc(100% - 2rem)); }
+.order-proposals-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; gap: clamp(1.5rem, 4vw, 3rem); }
+.proposal-panel { display: grid; gap: 1.25rem; overflow-wrap: anywhere; }
+.proposal-fields .proposal-term { grid-column: span 1; }
+.proposal-fields > button, .proposal-fields > p { grid-column: 1 / -1; }
+.proposal-fields small, .proposal-item dt { color: var(--muted); }
+.proposal-item { padding-top: 1rem; border-top: 1px solid var(--line); }
+.proposal-item h3, .proposal-item dd { margin: 0; }
+.proposal-item dl { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: .75rem 0 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 48rem) {
+  .order-proposals-layout { grid-template-columns: minmax(0, 1fr); }
+}
 .order-details .own-order { gap: 1.5rem; }
 .order-details section p { white-space: pre-wrap; margin: .5rem 0 0; }
 .deadline-picker { position: relative; min-width: 0; }
