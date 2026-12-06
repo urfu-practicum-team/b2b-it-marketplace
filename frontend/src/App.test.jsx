@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
 import { mockAuthServer } from './__tests__/mockAuthServer.js'
@@ -37,7 +37,7 @@ it('отменяет незавершённый запрос при закрыт
   const request = vi.fn(() => new Promise(() => {}))
   mockAuthServer(request)
   const { unmount } = render(<App />)
-  await screen.findByText('Проверяем состояние сервера…')
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/api/v1/health', { signal: expect.any(AbortSignal) }))
   const [, { signal }] = request.mock.calls[0]
 
   expect(signal.aborted).toBe(false)
