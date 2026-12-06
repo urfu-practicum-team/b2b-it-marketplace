@@ -1,3 +1,4 @@
+import OrderTerms from './OrderTerms.jsx'
 import { useEffect, useRef, useState } from 'react'
 import useOrderResource from './useOrderResource.js'
 import OrderSelect from './OrderSelect.jsx'
@@ -7,19 +8,6 @@ const statuses = {
   PUBLISHED: 'Опубликовано', IN_PROGRESS: 'В работе', COMPLETED: 'Завершено',
   CANCELLED: 'Отменено', BLOCKED: 'Заблокировано',
 }
-const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2, minimumFractionDigits: 0 })
-const date = new Intl.DateTimeFormat('ru-RU')
-
-function orderBudget(order) {
-  if (order.budgetMin == null) {
-    return order.budgetMax == null ? 'Не указан' : 'до ' + money.format(order.budgetMax)
-  }
-  if (order.budgetMax == null) {
-    return 'от ' + money.format(order.budgetMin)
-  }
-  return order.budgetMax === order.budgetMin ? money.format(order.budgetMin) : money.format(order.budgetMin) + ' – ' + money.format(order.budgetMax)
-}
-
 export default function MyOrders({ token, notice, refreshError, retryRefresh, savedNotice, consumeNotice }) {
   const [requestedPage, setPage] = useState(0)
   const [status, setStatus] = useState('')
@@ -109,9 +97,7 @@ export default function MyOrders({ token, notice, refreshError, retryRefresh, sa
             aria-describedby={saved?.id === order.id ? 'saved-order-note' : undefined}>{order.title}</h2><span>{statuses[order.status] ?? order.status}</span></div>
           {saved?.id === order.id && <p className="saved-order-note" role="status" id="saved-order-note">{saved.text}</p>}
           <p>{order.description}</p>
-          <dl><div><dt>Бюджет</dt><dd>{orderBudget(order)}</dd></div>
-            <div><dt>Срок выполнения</dt><dd>{order.deadlineAt ? date.format(new Date(order.deadlineAt + 'T12:00:00')) : 'Не указан'}</dd></div></dl>
-          {order.skills.length > 0 && <ul className="catalog-tags" aria-label="Навыки">{order.skills.map(skill => <li key={skill.id}>{skill.name}</li>)}</ul>}
+          <OrderTerms order={order} />
           {(order.canEdit || order.canCancel) && <div className="order-actions">
             {order.canEdit && <a className="order-edit" href={'/orders/' + order.id + '/edit'}>Редактировать</a>}
             {order.canCancel && <button type="button" className="order-withdraw" disabled={busy || !token} onClick={event => {

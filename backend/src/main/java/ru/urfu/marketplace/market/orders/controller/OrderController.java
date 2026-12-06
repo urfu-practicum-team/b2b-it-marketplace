@@ -17,13 +17,14 @@ import ru.urfu.marketplace.market.orders.dto.OrderResponse;
 import ru.urfu.marketplace.market.orders.service.OrderService;
 import ru.urfu.marketplace.users.identity.service.CurrentUser;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Set;
 import java.util.List;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/orders")
-@PreAuthorize("hasRole('CUSTOMER')")
 public class OrderController {
     private final OrderService orders;
 
@@ -32,6 +33,7 @@ public class OrderController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('CUSTOMER')")
     @ResponseStatus(HttpStatus.CREATED)
     public OrderResponse publish(@AuthenticationPrincipal CurrentUser user,
                                  @Valid @RequestBody OrderInput input) {
@@ -46,7 +48,20 @@ public class OrderController {
         return new ApiError("VALIDATION_ERROR", "Проверьте поля задания.", Instant.now(), details);
     }
 
+    @GetMapping
+    @PreAuthorize("isAuthenticated()")
+    public OrderPage published(@AuthenticationPrincipal CurrentUser user,
+                               @RequestParam(required = false) String q, @RequestParam(required = false) String category,
+                               @RequestParam(required = false) Set<Short> skillIds,
+                               @RequestParam(required = false) BigDecimal budgetFrom, @RequestParam(required = false) BigDecimal budgetTo,
+                               @RequestParam(defaultValue = "publishedAt,desc") String sort,
+                               @RequestParam(defaultValue = "0") @Min(0) int page,
+                               @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return orders.published(user.id(), q, category, skillIds, budgetFrom, budgetTo, sort, page, size);
+    }
+
     @GetMapping("/my")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public OrderPage mine(@AuthenticationPrincipal CurrentUser user, @RequestParam(required = false) String status,
                           @RequestParam(required = false) UUID focusId,
                           @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -55,17 +70,20 @@ public class OrderController {
     }
 
     @GetMapping("/my/{id}")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public OrderResponse mine(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
         return orders.mine(user.id(), id);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public OrderResponse edit(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
                               @Valid @RequestBody OrderInput input) {
         return orders.edit(user.id(), id, input);
     }
 
     @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public OrderResponse cancel(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
         return orders.cancel(user.id(), id);
     }
