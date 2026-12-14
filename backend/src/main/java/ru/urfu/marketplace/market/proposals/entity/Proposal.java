@@ -38,7 +38,15 @@ public class Proposal {
         createdAt = Instant.now();
     }
 
+    public UUID getId() { return id; }
+    public MarketOrder getOrder() { return order; }
     public UUID getExecutorId() { return executorId; }
+    public BigDecimal getPrice() { return price; }
+    public boolean isPending() { return "PENDING".equals(status); }
+
+    public void accept() { status = "ACCEPTED"; }
+    public void reject() { status = "REJECTED"; }
+    public void withdraw() { status = "WITHDRAWN"; }
 
     public ProposalResponse response(ExecutorSummary executor) {
         return new ProposalResponse(id, order.getId(), executor, coverLetter, price, durationDays, status, createdAt);

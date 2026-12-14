@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import ru.urfu.marketplace.market.proposals.entity.Proposal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface ProposalRepository extends JpaRepository<Proposal, UUID> {
@@ -16,6 +17,9 @@ public interface ProposalRepository extends JpaRepository<Proposal, UUID> {
             order by p.createdAt desc, p.id
             """)
     List<Proposal> forOrder(UUID orderId, String status);
+
+    @Query("select p.order.id from Proposal p where p.id = :id")
+    Optional<UUID> orderIdOf(UUID id);
 
     interface OrderCount {
         UUID getOrderId();
