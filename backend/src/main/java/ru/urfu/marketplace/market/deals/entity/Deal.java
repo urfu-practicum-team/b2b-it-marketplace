@@ -53,6 +53,18 @@ public class Deal {
     public UUID getCustomerId() { return customerId; }
     public UUID getExecutorId() { return executorId; }
     public String getStatus() { return status; }
+    public boolean isInProgress() { return "IN_PROGRESS".equals(status); }
+    public boolean isInReview() { return "IN_REVIEW".equals(status); }
+
+    public void submitForReview() {
+        status = "IN_REVIEW";
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public void returnToWork() {
+        status = "IN_PROGRESS";
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
 
     /** Комиссия считается так же, как вычисляемая колонка в БД: round(amount * rate / 100, 2). */
     public BigDecimal commissionAmount() {

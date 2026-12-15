@@ -43,7 +43,7 @@ public class FileService {
 
     @Transactional
     public FileMeta upload(UUID owner, MultipartFile upload, String purpose) throws IOException {
-        if (!"PORTFOLIO".equals(purpose) || upload.isEmpty()) {
+        if (!("PORTFOLIO".equals(purpose) || "DELIVERABLE".equals(purpose)) || upload.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String name = upload.getOriginalFilename();
@@ -57,7 +57,7 @@ public class FileService {
             type = MediaType.APPLICATION_OCTET_STREAM_VALUE;
         }
         UUID id = UUID.randomUUID();
-        String key = "works/" + id;
+        String key = ("DELIVERABLE".equals(purpose) ? "deliverables/" : "works/") + id;
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -78,7 +78,7 @@ public class FileService {
                     }
                 }
             });
-            return files.save(new StoredFile(id, owner, key, name, type, size, HexFormat.of().formatHex(digest.digest()))).metadata();
+            return files.save(new StoredFile(id, owner, key, name, type, size, HexFormat.of().formatHex(digest.digest()), purpose)).metadata();
         } catch (IOException error) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Не удалось сохранить файл.", error);
         }
@@ -88,8 +88,8 @@ public class FileService {
     public FileDownload download(UUID user, UUID id) {
         var file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var meta = file.metadata();
-        var context = new FileAccessContext(id, file.ownerId(), meta.purpose(), file.portfolioItemId());
-        if (!file.isPortfolio() || (!user.equals(file.ownerId()) && accessPolicies.stream().noneMatch(p -> p.canRead(user, context)))) {
+        var context = new FileAccessContext(id, file.ownerId(), meta.purpose(), file.portfolioItemId(), file.submissionId());
+        if (!(file.isPortfolio() || file.isDeliverable()) || (!user.equals(file.ownerId()) && accessPolicies.stream().noneMatch(p -> p.canRead(user, context)))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         var content = storage.read(file.storageKey()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -111,6 +111,33 @@ public class FileService {
         }
         locked.forEach(f -> f.attach(requested.contains(f.id()) ? itemId : null));
         return selected.stream().map(StoredFile::metadata).toList();
+    }
+
+    /** Прикрепляет загруженные исполнителем файлы результата к сдаче. Вызывать внутри транзакции. */
+    public List<FileMeta> attachDeliverables(UUID owner, UUID submissionId, List<UUID> ids) {
+        var requested = new HashSet<>(ids);
+        if (requested.size() != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Файлы не должны повторяться.");
+        }
+        var byId = files.lockByIds(requested).stream().collect(Collectors.toMap(StoredFile::id, f -> f));
+        if (byId.size() != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Файл не найден.");
+        }
+        for (var file : byId.values()) {
+            if (!file.isDeliverable() || !owner.equals(file.ownerId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            }
+            if (file.submissionId() != null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Файл уже прикреплён к другой сдаче.");
+            }
+        }
+        byId.values().forEach(file -> file.attachToSubmission(submissionId));
+        return ids.stream().map(id -> byId.get(id).metadata()).toList();
+    }
+
+    public Map<UUID, List<FileMeta>> deliverables(Collection<UUID> submissions) {
+        return files.findBySubmissionIdInAndPurposeOrderByCreatedAtAscIdAsc(submissions, "DELIVERABLE").stream()
+                .collect(Collectors.groupingBy(StoredFile::submissionId, Collectors.mapping(StoredFile::metadata, Collectors.toList())));
     }
 
     public Map<UUID, List<FileMeta>> attachments(Collection<UUID> items) {

@@ -5,11 +5,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import ru.urfu.marketplace.files.access.service.FileService;
 import ru.urfu.marketplace.market.deals.dto.DealPage;
 import ru.urfu.marketplace.market.deals.dto.DealParty;
 import ru.urfu.marketplace.market.deals.dto.DealResponse;
+import ru.urfu.marketplace.market.deals.dto.SubmissionInput;
+import ru.urfu.marketplace.market.deals.dto.SubmissionResponse;
 import ru.urfu.marketplace.market.deals.entity.Deal;
+import ru.urfu.marketplace.market.deals.entity.DealSubmission;
 import ru.urfu.marketplace.market.deals.repository.DealRepository;
+import ru.urfu.marketplace.market.deals.repository.DealSubmissionRepository;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
 import ru.urfu.marketplace.market.orders.repository.OrderRepository;
 import ru.urfu.marketplace.market.proposals.entity.Proposal;
@@ -33,8 +38,13 @@ public class DealService {
     private final OrderRepository orders;
     private final ProfileService profiles;
     private final CommissionService commission;
+    private final DealSubmissionRepository submissions;
+    private final FileService fileService;
 
-    public DealService(DealRepository deals, OrderRepository orders, ProfileService profiles, CommissionService commission) {
+    public DealService(DealRepository deals, OrderRepository orders, ProfileService profiles, CommissionService commission,
+                       DealSubmissionRepository submissions, FileService fileService) {
+        this.submissions = submissions;
+        this.fileService = fileService;
         this.deals = deals;
         this.orders = orders;
         this.profiles = profiles;
@@ -64,6 +74,51 @@ public class DealService {
             throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Сделка доступна только её участникам и администратору.");
         }
         return respond(List.of(deal)).get(0);
+    }
+
+    /** Исполнитель сдаёт результат: сделка переходит из «в работе» на приёмку. */
+    @Transactional
+    public SubmissionResponse submit(UUID executorId, UUID dealId, SubmissionInput input) {
+        var deal = deals.lockDeal(dealId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!executorId.equals(deal.getExecutorId())) {
+            throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Сдать результат может только исполнитель сделки.");
+        }
+        if (!deal.isInProgress()) {
+            throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Сдать результат можно только по сделке в работе.");
+        }
+        var comment = input.comment() == null || input.comment().isBlank() ? null : input.comment().strip();
+        var submission = submissions.save(new DealSubmission(dealId, comment));
+        var files = fileService.attachDeliverables(executorId, submission.getId(), input.fileIds());
+        deal.submitForReview();
+        return submission.response(files);
+    }
+
+    /** Заказчик возвращает результат на доработку: комментарий сохраняется в последней сдаче. */
+    @Transactional
+    public DealResponse requestRevision(UUID customerId, UUID dealId, String comment) {
+        var deal = deals.lockDeal(dealId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!customerId.equals(deal.getCustomerId())) {
+            throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Запросить доработку может только заказчик сделки.");
+        }
+        if (!deal.isInReview()) {
+            throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Доработку можно запросить только по результату на приёмке.");
+        }
+        var latest = submissions.findFirstByDealIdOrderBySubmittedAtDescIdDesc(dealId)
+                .orElseThrow(() -> new IllegalStateException("У сделки на приёмке нет сданного результата."));
+        latest.requestRevision(comment.strip());
+        deal.returnToWork();
+        return respond(List.of(deal)).get(0);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> submissions(CurrentUser viewer, UUID dealId) {
+        var deal = deals.findById(dealId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!isParticipant(viewer, deal)) {
+            throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Сделка доступна только её участникам и администратору.");
+        }
+        var list = submissions.findByDealIdOrderBySubmittedAtDescIdDesc(dealId);
+        var files = fileService.deliverables(list.stream().map(DealSubmission::getId).toList());
+        return list.stream().map(item -> item.response(files.getOrDefault(item.getId(), List.of()))).toList();
     }
 
     private boolean isParticipant(CurrentUser viewer, Deal deal) {
