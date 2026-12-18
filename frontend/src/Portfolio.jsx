@@ -175,7 +175,7 @@ function PortfolioForm({ item, token, onSave, onCancel }) {
   </form>
 }
 
-function Download({ file, token }) {
+export function Download({ file, token }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function download() {

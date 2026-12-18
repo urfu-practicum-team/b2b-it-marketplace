@@ -10,6 +10,9 @@ import ExecutorCatalog from './ExecutorCatalog.jsx'
 import OrderPublication, { EditOrder } from './OrderPublication.jsx'
 import MyOrders from './MyOrders.jsx'
 import MyProposals from './MyProposals.jsx'
+import DealList from './DealList.jsx'
+import DealPage from './DealPage.jsx'
+import CommissionSettings from './CommissionSettings.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
 
@@ -41,8 +44,14 @@ export default function App() {
   const executorOrdersPath = feedPath || myProposals || Boolean(detailId)
   const showFeed = (executorOrdersPath && session?.user.role === 'EXECUTOR') || (detailId && session?.user.role === 'CUSTOMER')
   const showPublication = publicationPath && session?.user.role === 'CUSTOMER'
+  const dealsPath = /^\/deals\/?$/.test(path)
+  const dealId = /^\/deals\/([^/]+)\/?$/.exec(path)?.[1]
+  const showDeals = (dealsPath || Boolean(dealId)) && hasProfile(session?.user)
+  const commissionPath = /^\/admin\/commission\/?$/.test(path)
+  const showCommission = commissionPath && session?.user.role === 'ADMIN'
   const protectedPath = executorOrdersPath || ownProfile || Boolean(executorId) || catalogPath || publicationPath
-  const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication) && !expired
+    || dealsPath || Boolean(dealId) || commissionPath
+  const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication || showDeals) && !expired
 
   useEffect(() => {
     if (redirectToProfile) {
@@ -129,7 +138,8 @@ export default function App() {
     setNow(Date.now())
     setRefreshError(false)
     const keepPath = executorId || ((catalogPath || publicationPath || detailId) && updated.user.role === 'CUSTOMER')
-      || (executorOrdersPath && updated.user.role === 'EXECUTOR')
+      || (executorOrdersPath && updated.user.role === 'EXECUTOR') || ((dealsPath || dealId) && hasProfile(updated.user))
+      || (commissionPath && updated.user.role === 'ADMIN')
     const destination = keepPath ? path : hasProfile(updated.user) ? '/profile' : '/'
     if (destination !== path) {
       window.history.replaceState(null, '', destination)
@@ -188,6 +198,13 @@ export default function App() {
           : showFeed ? <ExecutorOrderScreen key={session.user.id + path} orderId={detailId} ownerView={session.user.role === 'CUSTOMER'} token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
+          refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
+          : showDeals ? (dealId
+            ? <DealPage key={session.user.id + path} dealId={dealId} role={session.user.role} token={expired ? null : session.tokens.accessToken}
+              refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
+            : <DealList key={session.user.id + path} role={session.user.role} token={expired ? null : session.tokens.accessToken}
+              refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />)
+          : showCommission ? <CommissionSettings key={session.user.id + path} token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showProfile ? <ProfilePage key={JSON.stringify([session.user.id, executorId])}
           session={session} executorId={executorId} expired={expired} refreshError={refreshError}

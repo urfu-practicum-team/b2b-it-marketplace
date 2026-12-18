@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { send } from './deals.js'
+import SelectProposalDialog from './SelectProposalDialog.jsx'
 import useOrderResource from './useOrderResource.js'
 
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0 })
@@ -72,20 +74,112 @@ export function ProposalForm({ token, orderId, availability }) {
   </section>
 }
 
-export function ProposalList({ orderId, token }) {
+const proposalStatuses = { PENDING: 'На рассмотрении', ACCEPTED: 'Выбран', REJECTED: 'Отклонён', WITHDRAWN: 'Отозван' }
+const choiceProblems = {
+  ORDER_CLOSED: 'Приём откликов уже завершён. Обновите страницу.',
+  INVALID_STATE: 'Отклик уже обработан. Обновите страницу.',
+}
+
+export function ProposalList({ orderId, token, canChoose }) {
   const [attempt, setAttempt] = useState(0)
+  const [statuses, setStatuses] = useState({})
+  const [choosing, setChoosing] = useState(null)
+  const [dealId, setDealId] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const trigger = useRef(null)
+  const dealLink = useRef(null)
   const result = useOrderResource('/orders/' + encodeURIComponent(orderId) + '/proposals', token, attempt)
+
+  useEffect(() => {
+    if (dealId) {
+      dealLink.current?.focus()
+    }
+  }, [dealId])
+
+  function dismiss() {
+    setChoosing(null)
+    setError('')
+    trigger.current?.focus()
+  }
+
+  async function choose() {
+    if (busy) {
+      return
+    }
+    setBusy(choosing.id)
+    setError('')
+    try {
+      const response = await send(token, '/proposals/' + encodeURIComponent(choosing.id) + '/accept', 'POST')
+      if (response.ok) {
+        const next = {}
+        for (const item of result.data) {
+          const status = item.status ?? 'PENDING'
+          next[item.id] = item.id === choosing.id ? 'ACCEPTED' : status === 'PENDING' ? 'REJECTED' : status
+        }
+        setStatuses(next)
+        setDealId(response.data.id)
+        setChoosing(null)
+      } else {
+        setError(choiceProblems[response.data.code] ?? 'Не удалось выбрать исполнителя. Повторите попытку.')
+      }
+    } catch {
+      setError('Не удалось подтвердить выбор. Проверьте подключение и повторите попытку.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function reject(proposal) {
+    if (busy) {
+      return
+    }
+    setBusy(proposal.id)
+    setError('')
+    try {
+      const response = await send(token, '/proposals/' + encodeURIComponent(proposal.id) + '/reject', 'POST')
+      if (response.ok) {
+        setStatuses(current => ({ ...current, [proposal.id]: 'REJECTED' }))
+      } else {
+        setError(response.status === 409 ? 'Отклик уже обработан. Обновите страницу.' : 'Не удалось отклонить отклик. Повторите попытку.')
+      }
+    } catch {
+      setError('Не удалось отклонить отклик. Проверьте подключение и повторите попытку.')
+    } finally {
+      setBusy('')
+    }
+  }
 
   return <section className="registration-panel proposal-panel" aria-labelledby="proposals-heading">
     <h2 id="proposals-heading">Отклики</h2>
+    {dealId && <p className="order-notice" role="status">Исполнитель выбран, сделка создана.{' '}
+      <a ref={dealLink} className="profile-link" href={'/deals/' + dealId}>Перейти к сделке</a></p>}
+    {error && !choosing && <p className="registration-error" role="alert">{error}</p>}
     {result?.error ? <div role="alert">Не удалось загрузить отклики. <button onClick={() => setAttempt(n => n + 1)}>Повторить</button></div>
       : !result ? <p role="status">Загружаем отклики…</p>
       : result.data.length === 0 ? <p>Пока никто не откликнулся.</p>
-      : result.data.map(proposal => <article key={proposal.id} className="proposal-item">
-        <h3><a className="profile-link" href={'/executors/' + proposal.executor.userId}>{proposal.executor.displayName}</a></h3>
-        <p>{proposal.coverLetter}</p>
-        <ProposalTerms proposal={proposal} />
-      </article>)}
+      : result.data.map(proposal => {
+        const status = statuses[proposal.id] ?? proposal.status ?? 'PENDING'
+        return <article key={proposal.id} className="proposal-item">
+          <div className="order-heading">
+            <h3><a className="profile-link" href={'/executors/' + proposal.executor.userId}>{proposal.executor.displayName}</a></h3>
+            {status !== 'PENDING' && <span>{proposalStatuses[status]}</span>}
+          </div>
+          <p>{proposal.coverLetter}</p>
+          <ProposalTerms proposal={proposal} />
+          {canChoose && !dealId && status === 'PENDING' && <div className="order-actions">
+            <button type="button" disabled={Boolean(busy)} onClick={event => {
+              trigger.current = event.currentTarget
+              setError('')
+              setChoosing(proposal)
+            }}>Выбрать исполнителя</button>
+            <button type="button" className="account-logout" disabled={Boolean(busy)}
+              onClick={() => reject(proposal)}>{busy === proposal.id ? 'Отклоняем…' : 'Отклонить'}</button>
+          </div>}
+        </article>
+      })}
+    {choosing && <SelectProposalDialog proposal={choosing} token={token} busy={Boolean(busy)} error={error}
+      onDismiss={dismiss} onConfirm={choose} />}
   </section>
 }
 

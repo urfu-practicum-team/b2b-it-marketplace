@@ -1,0 +1,8 @@
+.deal-terms { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0; }
+.deal-terms dt { color: var(--muted); font-size: .875rem; }
+.deal-terms dd { margin: 0; font-variant-numeric: tabular-nums; }
+.deal-hint { margin: 0; color: var(--muted); }
+.submission-item { display: grid; gap: .5rem; padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.submission-item h3, .submission-item p { margin: 0; }
+.submission-revision { padding: .5rem .75rem; border-left: 3px solid var(--accent); background: var(--paper); }
+.deal-actions { display: flex; flex-wrap: wrap; gap: .75rem; }

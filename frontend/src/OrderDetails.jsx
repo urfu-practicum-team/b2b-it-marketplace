@@ -28,7 +28,7 @@ export default function OrderDetails({ orderId, token, ownerView, refreshError, 
         <section><h2>Описание</h2><p>{order.description}</p></section>
         <section><h2>Условия приёмки</h2><p>{order.acceptanceCriteria || 'Не указаны'}</p></section>
       </article>
-        {ownerView ? <ProposalList orderId={orderId} token={token} />
+        {ownerView ? <ProposalList orderId={orderId} token={token} canChoose={order.status === 'PUBLISHED'} />
           : <ProposalForm orderId={orderId} token={token} availability={order.proposalAvailability} />}
       </div>}
   </main>
