@@ -55,6 +55,7 @@ export function ProposalForm({ token, orderId, availability }) {
 
   return <section className="registration-panel proposal-panel" aria-labelledby="proposal-heading">
     <h2 id="proposal-heading">Ваш отклик</h2>
+    {(submitted || availability) === 'VERIFICATION_REQUIRED' && <a className="profile-link" href="/verification">Пройти верификацию</a>}
     {(submitted || availability) !== 'AVAILABLE'
       ? <p role="status">{availabilityMessages[submitted || availability] || 'Сейчас откликнуться не удаётся. Обновите страницу.'}</p>
       : <form className="order-fields proposal-fields" onSubmit={submit}>

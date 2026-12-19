@@ -43,9 +43,9 @@ public class ExecutorProfile {
     @Enumerated(EnumType.STRING)
     private Availability availability = Availability.AVAILABLE;
 
-    @Column(insertable = false, updatable = false)
+    @Column(insertable = false)
     private String verificationStatus;
-    @Column(insertable = false, updatable = false)
+    @Column(insertable = false)
     private Instant verifiedAt;
     @Column(insertable = false, updatable = false)
     private BigDecimal ratingAvg;
@@ -68,6 +68,21 @@ public class ExecutorProfile {
     public ExecutorProfile(UUID userId, String displayName) {
         this.userId = userId;
         this.displayName = displayName;
+    }
+
+    public boolean beginVerification() {
+        if (!"NOT_VERIFIED".equals(verificationStatus) && !"REJECTED".equals(verificationStatus)) {
+            return false;
+        }
+        verificationStatus = "PENDING";
+        updatedAt = Instant.now();
+        return true;
+    }
+
+    public void finishVerification(boolean approved, Instant reviewedAt) {
+        verificationStatus = approved ? "VERIFIED" : "REJECTED";
+        verifiedAt = approved ? reviewedAt : null;
+        updatedAt = reviewedAt;
     }
 
     public void update(ExecutorProfileUpdate update) {

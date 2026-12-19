@@ -18,7 +18,8 @@ public class DealFileAccess implements FileAccessPolicy {
 
     @Override
     public boolean canRead(UUID requester, FileAccessContext file) {
-        return "DELIVERABLE".equals(file.purpose()) && file.submissionId() != null
-                && submissions.countParticipant(requester, file.submissionId()) > 0;
+        return "DELIVERABLE".equals(file.purpose())
+                && (requester.equals(file.ownerId()) || file.submissionId() != null
+                && submissions.countParticipant(requester, file.submissionId()) > 0);
     }
 }

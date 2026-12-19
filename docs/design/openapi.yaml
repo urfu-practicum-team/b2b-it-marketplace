@@ -462,7 +462,7 @@ paths:
     get:
       tags: [Files]
       summary: Скачать файл
-      description: Опубликованное вложение портфолио доступно всем вошедшим пользователям, до публикации — владельцу. Для файлов других назначений доступ зависит от участия в связанной сделке/споре/чате или роли администратора.
+      description: Опубликованное вложение портфолио доступно всем вошедшим пользователям, до публикации — владельцу. Паспорт и документ ИНН доступны только владельцу и администратору.
       parameters:
         - { name: fileId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -1243,10 +1243,20 @@ paths:
     post:
       tags: [Admin]
       summary: Одобрить заявку
-      description: Заявка → `APPROVED`, профиль исполнителя → `VERIFIED`, исполнителю уходит уведомление.
+      description: Все три проверки должны иметь результат PASSED. Заявка → `APPROVED`, профиль исполнителя → `VERIFIED`.
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [checks]
+              properties:
+                checks: { $ref: '#/components/schemas/VerificationDecisionChecks' }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
         '200':
           description: OK
           content:
@@ -1258,7 +1268,7 @@ paths:
     post:
       tags: [Admin]
       summary: Отклонить заявку
-      description: Причина обязательна. Профиль исполнителя → `REJECTED`; можно подать новую заявку.
+      description: Обязательны причина и хотя бы одна проверка с результатом FAILED. Профиль исполнителя → `REJECTED`. Можно подать новую заявку.
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
       requestBody:
@@ -1267,10 +1277,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reason]
+              required: [checks, reason]
               properties:
+                checks: { $ref: '#/components/schemas/VerificationDecisionChecks' }
                 reason: { type: string, minLength: 5 }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
         '200':
           description: OK
           content:
@@ -1779,11 +1791,28 @@ components:
         inn: { type: string, pattern: '^[0-9]{12}$', description: ИНН физлица (12 цифр) — только тестовые данные }
         passportFileId: { type: string, format: uuid, description: 'Файл с purpose=PASSPORT' }
         innFileId: { type: string, format: uuid, description: 'Файл с purpose=INN_DOC (необязательно)' }
+    VerificationDecisionChecks:
+      type: object
+      required: [passport, inn, portfolio]
+      properties:
+        passport: { type: string, enum: [PASSED, FAILED] }
+        inn: { type: string, enum: [PASSED, FAILED] }
+        portfolio: { type: string, enum: [PASSED, FAILED] }
     VerificationRequest:
       type: object
       properties:
         id: { type: string, format: uuid }
-        executor: { $ref: '#/components/schemas/UserBrief' }
+        executor:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            fullName: { type: string }
+            headline: { type: string, nullable: true }
+        portfolio:
+          type: array
+          nullable: true
+          description: Текущие работы исполнителя. В списках заявок поле не заполняется.
+          items: { $ref: '#/components/schemas/PortfolioItem' }
         status: { $ref: '#/components/schemas/VerificationRequestStatus' }
         inn: { type: string }
         passportFile: { $ref: '#/components/schemas/FileMeta' }

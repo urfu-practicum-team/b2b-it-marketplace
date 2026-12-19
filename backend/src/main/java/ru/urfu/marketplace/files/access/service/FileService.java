@@ -23,6 +23,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -43,7 +44,7 @@ public class FileService {
 
     @Transactional
     public FileMeta upload(UUID owner, MultipartFile upload, String purpose) throws IOException {
-        if (!("PORTFOLIO".equals(purpose) || "DELIVERABLE".equals(purpose)) || upload.isEmpty()) {
+        if (upload.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String name = upload.getOriginalFilename();
@@ -57,7 +58,15 @@ public class FileService {
             type = MediaType.APPLICATION_OCTET_STREAM_VALUE;
         }
         UUID id = UUID.randomUUID();
-        String key = ("DELIVERABLE".equals(purpose) ? "deliverables/" : "works/") + id;
+        String key = switch (purpose) {
+            case "PORTFOLIO" -> "works/" + id;
+            case "DELIVERABLE" -> "deliverables/" + id;
+            case "PASSPORT", "INN_DOC" -> {
+                validateDocument(upload, name.toLowerCase(Locale.ROOT), type);
+                yield "verification/" + id;
+            }
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        };
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -84,12 +93,47 @@ public class FileService {
         }
     }
 
+    private static void validateDocument(MultipartFile upload, String name, String type) throws IOException {
+        String signature;
+        try (var input = upload.getInputStream()) {
+            signature = HexFormat.of().formatHex(input.readNBytes(8));
+        }
+        boolean valid = switch (type) {
+            case "application/pdf" -> name.endsWith(".pdf") && signature.startsWith("255044462d");
+            case "image/png" -> name.endsWith(".png") && signature.equals("89504e470d0a1a0a");
+            case "image/jpeg" -> (name.endsWith(".jpg") || name.endsWith(".jpeg")) && signature.startsWith("ffd8ff");
+            default -> false;
+        };
+        if (!valid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Загрузите документ в формате PDF, JPEG или PNG.");
+        }
+    }
+
     @Transactional(readOnly = true)
-    public FileDownload download(UUID user, UUID id) {
+    public FileMeta requireDocument(UUID owner, UUID id, String purpose) {
+        var file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
+        var meta = file.metadata();
+        if (!owner.equals(file.ownerId()) || !purpose.equals(meta.purpose())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return meta;
+    }
+
+    /** Метаданные документов из уже отобранных по правам доступа заявок. */
+    @Transactional(readOnly = true)
+    public Map<UUID, FileMeta> documents(Collection<UUID> ids) {
+        return files.findAllById(ids).stream().map(StoredFile::metadata)
+                .filter(meta -> "PASSPORT".equals(meta.purpose()) || "INN_DOC".equals(meta.purpose()))
+                .collect(Collectors.toMap(FileMeta::id, meta -> meta));
+    }
+
+    @Transactional(readOnly = true)
+    public FileDownload download(UUID requester, boolean admin, UUID id) {
         var file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var meta = file.metadata();
-        var context = new FileAccessContext(id, file.ownerId(), meta.purpose(), file.portfolioItemId(), file.submissionId());
-        if (!(file.isPortfolio() || file.isDeliverable()) || (!user.equals(file.ownerId()) && accessPolicies.stream().noneMatch(p -> p.canRead(user, context)))) {
+        var context = new FileAccessContext(id, file.ownerId(), meta.purpose(), file.portfolioItemId(),
+                file.submissionId(), admin);
+        if (accessPolicies.stream().noneMatch(policy -> policy.canRead(requester, context))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         var content = storage.read(file.storageKey()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
