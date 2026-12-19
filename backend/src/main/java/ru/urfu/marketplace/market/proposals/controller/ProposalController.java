@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import ru.urfu.marketplace.common.error.ApiError;
 import ru.urfu.marketplace.common.error.FieldError;
+import ru.urfu.marketplace.market.deals.dto.DealResponse;
 import ru.urfu.marketplace.market.proposals.dto.ProposalInput;
 import ru.urfu.marketplace.market.proposals.dto.ProposalResponse;
 import ru.urfu.marketplace.market.proposals.dto.ProposalPage;
@@ -51,6 +52,25 @@ public class ProposalController {
                              @RequestParam(defaultValue = "0") @Min(0) int page,
                              @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return proposals.mine(user.id(), status, page, size);
+    }
+
+    @PostMapping("/proposals/{proposalId}/accept")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public DealResponse accept(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID proposalId) {
+        return proposals.accept(user.id(), proposalId);
+    }
+
+    @PostMapping("/proposals/{proposalId}/reject")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ProposalResponse reject(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID proposalId) {
+        return proposals.reject(user.id(), proposalId);
+    }
+
+    @PostMapping("/proposals/{proposalId}/withdraw")
+    @PreAuthorize("hasRole('EXECUTOR')")
+    public ProposalResponse withdraw(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID proposalId) {
+        return proposals.withdraw(user.id(), proposalId);
     }
 
     @ExceptionHandler(ProposalRejected.class)

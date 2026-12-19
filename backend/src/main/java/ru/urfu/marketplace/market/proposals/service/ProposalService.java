@@ -5,6 +5,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import ru.urfu.marketplace.market.deals.dto.DealResponse;
+import ru.urfu.marketplace.market.deals.service.DealService;
 import ru.urfu.marketplace.market.orders.repository.OrderRepository;
 import ru.urfu.marketplace.market.proposals.dto.ProposalInput;
 import ru.urfu.marketplace.market.proposals.dto.ProposalResponse;
@@ -26,11 +28,13 @@ public class ProposalService {
     private final ProposalRepository proposals;
     private final OrderRepository orders;
     private final ProfileService profiles;
+    private final DealService deals;
 
-    public ProposalService(ProposalRepository proposals, OrderRepository orders, ProfileService profiles) {
+    public ProposalService(ProposalRepository proposals, OrderRepository orders, ProfileService profiles, DealService deals) {
         this.proposals = proposals;
         this.orders = orders;
         this.profiles = profiles;
+        this.deals = deals;
     }
 
     @Transactional
@@ -82,6 +86,70 @@ public class ProposalService {
         var executor = profiles.executorSummaries(List.of(executorId)).get(executorId);
         var items = result.stream().map(p -> p.myResponse(executor)).toList();
         return new ProposalPage(page, size, result.getTotalElements(), result.getTotalPages(), items);
+    }
+
+    /** Выбор отклика: отклик принят, остальные отклонены, задание в работе, создана сделка. */
+    @Transactional
+    public DealResponse accept(UUID customerId, UUID proposalId) {
+        var proposal = lockOrderAndLoad(proposalId);
+        var order = proposal.getOrder();
+        requireOwner(customerId, order.getCustomerId());
+        requirePending(proposal);
+        if (!order.isPublished()) {
+            throw new ProposalRejected(HttpStatus.CONFLICT, "ORDER_CLOSED", "Приём откликов завершён.");
+        }
+        proposal.accept();
+        for (var other : proposals.forOrder(order.getId(), "PENDING")) {
+            if (!other.getId().equals(proposal.getId())) {
+                other.reject();
+            }
+        }
+        order.start();
+        return deals.create(order, proposal);
+    }
+
+    @Transactional
+    public ProposalResponse reject(UUID customerId, UUID proposalId) {
+        var proposal = lockOrderAndLoad(proposalId);
+        requireOwner(customerId, proposal.getOrder().getCustomerId());
+        requirePending(proposal);
+        proposal.reject();
+        return view(proposal);
+    }
+
+    @Transactional
+    public ProposalResponse withdraw(UUID executorId, UUID proposalId) {
+        var proposal = lockOrderAndLoad(proposalId);
+        if (!executorId.equals(proposal.getExecutorId())) {
+            throw new ProposalRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Отозвать можно только свой отклик.");
+        }
+        requirePending(proposal);
+        proposal.withdraw();
+        return view(proposal);
+    }
+
+    /** Блокируем задание, затем читаем отклик заново, чтобы не работать с устаревшим статусом. */
+    private Proposal lockOrderAndLoad(UUID proposalId) {
+        var orderId = proposals.orderIdOf(proposalId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        orders.lockOrder(orderId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return proposals.findById(proposalId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private void requireOwner(UUID customerId, UUID ownerId) {
+        if (!customerId.equals(ownerId)) {
+            throw new ProposalRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Отклики обрабатывает только владелец задания.");
+        }
+    }
+
+    private void requirePending(Proposal proposal) {
+        if (!proposal.isPending()) {
+            throw new ProposalRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Отклик уже обработан.");
+        }
+    }
+
+    private ProposalResponse view(Proposal proposal) {
+        var executor = profiles.executorSummaries(List.of(proposal.getExecutorId())).get(proposal.getExecutorId());
+        return proposal.response(executor);
     }
 
     private void validateStatus(String status) {

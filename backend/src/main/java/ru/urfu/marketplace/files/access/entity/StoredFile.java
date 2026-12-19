@@ -14,6 +14,7 @@ public class StoredFile {
     @Id private UUID id;
     private UUID ownerId;
     private UUID portfolioItemId;
+    private UUID submissionId;
     private String storageKey;
     private String originalName;
     private String contentType;
@@ -25,6 +26,11 @@ public class StoredFile {
     protected StoredFile() {}
 
     public StoredFile(UUID id, UUID ownerId, String storageKey, String originalName, String contentType, long sizeBytes, String sha256) {
+        this(id, ownerId, storageKey, originalName, contentType, sizeBytes, sha256, "PORTFOLIO");
+    }
+
+    public StoredFile(UUID id, UUID ownerId, String storageKey, String originalName, String contentType, long sizeBytes,
+                      String sha256, String purpose) {
         this.id = id;
         this.ownerId = ownerId;
         this.storageKey = storageKey;
@@ -32,7 +38,7 @@ public class StoredFile {
         this.contentType = contentType;
         this.sizeBytes = sizeBytes;
         this.sha256 = sha256;
-        purpose = "PORTFOLIO";
+        this.purpose = purpose;
         createdAt = Instant.now();
     }
 
@@ -40,7 +46,10 @@ public class StoredFile {
     public UUID id() { return id; }
     public UUID ownerId() { return ownerId; }
     public UUID portfolioItemId() { return portfolioItemId; }
+    public UUID submissionId() { return submissionId; }
     public boolean isPortfolio() { return "PORTFOLIO".equals(purpose); }
+    public boolean isDeliverable() { return "DELIVERABLE".equals(purpose); }
     public String storageKey() { return storageKey; }
     public void attach(UUID itemId) { portfolioItemId = itemId; }
+    public void attachToSubmission(UUID id) { submissionId = id; }
 }

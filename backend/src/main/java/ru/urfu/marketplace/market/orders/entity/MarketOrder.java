@@ -79,6 +79,14 @@ public class MarketOrder {
 
     public boolean isPublished() { return "PUBLISHED".equals(status); }
 
+    public LocalDate getDeadlineAt() { return deadlineAt; }
+    public boolean isNdaRequired() { return ndaRequired; }
+
+    public void start() {
+        status = "IN_PROGRESS";
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
     public OrderResponse response(List<SkillResponse> skills, boolean owner, CustomerSummary customer, long proposalsCount) {
         return new OrderResponse(id, customer, title, description, category, acceptanceCriteria, budgetMin, budgetMax,
                 deadlineAt, ndaRequired, status, publishedAt, createdAt,
