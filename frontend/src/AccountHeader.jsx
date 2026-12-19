@@ -39,6 +39,8 @@ export default function AccountHeader({ user, logout, loggingOut, path }) {
         {user.role === 'CUSTOMER' && <a href="/executors" aria-current={/^\/executors\/?$/.test(path) ? 'page' : undefined}>Поиск исполнителей</a>}
         {['CUSTOMER', 'EXECUTOR'].includes(user.role) && <a href="/deals" aria-current={/^\/deals(\/|$)/.test(path) ? 'page' : undefined}>Сделки</a>}
         {user.role === 'ADMIN' && <a href="/admin/commission" aria-current={/^\/admin\/commission\/?$/.test(path) ? 'page' : undefined}>Комиссия платформы</a>}
+        {user.role === 'ADMIN' && <a href="/admin/verification-requests" aria-current={/^\/admin\/verification-requests(\/|$)/.test(path) ? 'page' : undefined}>Верификация исполнителей</a>}
+        {user.role === 'EXECUTOR' && <a href="/verification" aria-current={/^\/verification\/?$/.test(path) ? 'page' : undefined}>Верификация</a>}
         {['CUSTOMER', 'EXECUTOR'].includes(user.role) && <a href="/profile" aria-current={/^\/profile\/?$/.test(path) ? 'page' : undefined}>Мой профиль</a>}
         <button type="button" onClick={logout} disabled={loggingOut}>{loggingOut ? 'Выходим…' : 'Выйти'}</button>
       </nav>}

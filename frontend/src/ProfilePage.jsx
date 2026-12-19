@@ -65,6 +65,10 @@ export default function ProfilePage({ session, executorId, expired, refreshError
           {loaded ? (
             executorId ? <PublicProfile profile={loaded.profile} />
               : executor ? <>
+                <div className="profile-actions">
+                  <a className="profile-link" href="/verification">Верификация</a>
+                  <span>{{ VERIFIED: 'Проверен', PENDING: 'На проверке', REJECTED: 'Отклонён' }[loaded.profile.verificationStatus] || 'Не проверен'}</span>
+                </div>
                 <ExecutorForm profile={loaded.profile} disabled={expired} save={data => save(endpoint, data)} />
                 <SkillsForm selected={loaded.profile.skills} catalog={loaded.skills} disabled={expired}
                   save={data => save('/executors/me/skills', data)} reload={reloadSkills} />
@@ -122,6 +126,7 @@ function PublicProfile({ profile }) {
   return <article className="registration-fields public-profile">
     <header className="public-identity">
       <h2>{displayName}</h2>
+      {profile.verificationStatus === 'VERIFIED' && <p>Проверен</p>}
       {headline && <p className="public-headline">{headline}</p>}
     </header>
     {bio && <p className="profile-bio">{bio}</p>}

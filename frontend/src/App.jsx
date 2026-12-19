@@ -13,6 +13,7 @@ import MyProposals from './MyProposals.jsx'
 import DealList from './DealList.jsx'
 import DealPage from './DealPage.jsx'
 import CommissionSettings from './CommissionSettings.jsx'
+import Verification from './Verification.jsx'
 
 const roleNames = { CUSTOMER: 'Заказчик', EXECUTOR: 'Исполнитель', ADMIN: 'Администратор' }
 
@@ -49,9 +50,12 @@ export default function App() {
   const showDeals = (dealsPath || Boolean(dealId)) && hasProfile(session?.user)
   const commissionPath = /^\/admin\/commission\/?$/.test(path)
   const showCommission = commissionPath && session?.user.role === 'ADMIN'
+  const verificationPath = /^\/verification\/?$/.test(path)
+  const moderation = /^\/admin\/verification-requests(?:\/([^/]+))?\/?$/.exec(path)
+  const showVerification = (verificationPath && session?.user.role === 'EXECUTOR') || (moderation && session?.user.role === 'ADMIN')
   const protectedPath = executorOrdersPath || ownProfile || Boolean(executorId) || catalogPath || publicationPath
-    || dealsPath || Boolean(dealId) || commissionPath
-  const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication || showDeals) && !expired
+    || dealsPath || Boolean(dealId) || commissionPath || verificationPath || Boolean(moderation)
+  const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication || showDeals || showVerification) && !expired
 
   useEffect(() => {
     if (redirectToProfile) {
@@ -139,7 +143,8 @@ export default function App() {
     setRefreshError(false)
     const keepPath = executorId || ((catalogPath || publicationPath || detailId) && updated.user.role === 'CUSTOMER')
       || (executorOrdersPath && updated.user.role === 'EXECUTOR') || ((dealsPath || dealId) && hasProfile(updated.user))
-      || (commissionPath && updated.user.role === 'ADMIN')
+      || ((commissionPath || moderation) && updated.user.role === 'ADMIN')
+      || (verificationPath && updated.user.role === 'EXECUTOR')
     const destination = keepPath ? path : hasProfile(updated.user) ? '/profile' : '/'
     if (destination !== path) {
       window.history.replaceState(null, '', destination)
@@ -204,6 +209,8 @@ export default function App() {
               refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
             : <DealList key={session.user.id + path} role={session.user.role} token={expired ? null : session.tokens.accessToken}
               refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />)
+          : showVerification ? <Verification key={session.user.id + path} token={expired ? null : session.tokens.accessToken}
+          user={session.user} requestId={moderation?.[1]} refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showCommission ? <CommissionSettings key={session.user.id + path} token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showProfile ? <ProfilePage key={JSON.stringify([session.user.id, executorId])}

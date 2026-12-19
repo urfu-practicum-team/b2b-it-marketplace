@@ -1,0 +1,22 @@
+.verification {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.verification .registration-panel, .verification .registration-field { min-width: 0; }
+.verification-file { display: grid; min-width: 0; gap: .375rem; }
+.verification header p, .verification-time { color: var(--muted); }
+.verification .verification-time .urgent { color: var(--accent); }
+.verification .verification-time .late { color: var(--error); }
+.verification-entry { display: grid; gap: .625rem; }
+.verification-entry + .verification-entry, .verification details[open] > .verification-entry {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.verification details[open] > .verification-entry { margin-top: 1rem; }
+.verification summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.verification summary:hover { color: #54253d; }
+.verification summary + p { margin-top: .75rem; }
+.verification .registration-field > ul { margin: 0; padding-inline-start: 1.25rem; }
+.verification button:disabled { cursor: not-allowed; }
+.verification .registration-panel .registration-fields { min-width: 0; }
+.verification .registration-panel > div:empty { display: none; }

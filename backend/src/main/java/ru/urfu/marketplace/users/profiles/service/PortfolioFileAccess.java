@@ -10,6 +10,7 @@ import java.util.UUID;
 public class PortfolioFileAccess implements FileAccessPolicy {
     @Override
     public boolean canRead(UUID requester, FileAccessContext file) {
-        return "PORTFOLIO".equals(file.purpose()) && file.portfolioItemId() != null;
+        return "PORTFOLIO".equals(file.purpose())
+                && (requester.equals(file.ownerId()) || file.portfolioItemId() != null);
     }
 }

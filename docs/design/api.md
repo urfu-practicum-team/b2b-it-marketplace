@@ -113,16 +113,18 @@ sequenceDiagram
     actor A as Админ
 
     E->>API: POST /files (скан паспорта, purpose=PASSPORT)
-    E->>API: POST /verification-requests (inn, passportFileId)
+    E->>API: POST /verification-requests (inn, passportFileId, необязательный innFileId)
     API->>API: автопроверки: контрольная сумма ИНН, есть ли портфолио
     API-->>E: заявка PENDING
     A->>API: GET /admin/verification-requests?status=PENDING
     alt всё в порядке
-        A->>API: POST /admin/verification-requests/{id}/approve
-        API-->>E: уведомление, статус VERIFIED
+        A->>API: POST /admin/verification-requests/{id}/approve (checks)
+        E->>API: GET /verification-requests/me
+        API-->>E: заявка APPROVED, профиль VERIFIED
     else есть замечания
-        A->>API: POST /admin/verification-requests/{id}/reject (reason)
-        API-->>E: уведомление, статус REJECTED
+        A->>API: POST /admin/verification-requests/{id}/reject (checks, reason)
+        E->>API: GET /verification-requests/me
+        API-->>E: заявка REJECTED с причиной отказа
     end
 ```
 
@@ -432,7 +434,7 @@ sequenceDiagram
 ## 6. Допущения и открытые вопросы
 
 1. Комиссия удерживается из выплаты исполнителю; заказчик платит ровно `amount`.
-2. Откликаться на заказы могут только исполнители со статусом `VERIFIED`. Пока нет миграции V4 (верификации), проверку можно отключить флагом или проставить статус вручную.
+2. Откликаться на заказы могут только исполнители со статусом `VERIFIED`. Профиль получает его при одобрении заявки администратором.
 3. Как именно реализовать удержание и выплату денег у ЮKassa и Тинькофф (холд, счёт платформы, выплаты), нужно проверить по актуальной документации: у холда есть ограничения по сроку, а выплаты могут быть недоступны в тестовом режиме. Рекомендуется интерфейс `PaymentProvider` с возможностью подменить реализацию заглушкой.
 4. Вебхуки проходят без JWT: защита — белый список IP или проверка подписи, повторный запрос статуса платежа у провайдера и идемпотентная обработка по `(provider, event_id)`.
 5. Новые сообщения в чате и уведомления в MVP получаются опросом (polling); WebSocket/SSE можно добавить без изменений контракта.
