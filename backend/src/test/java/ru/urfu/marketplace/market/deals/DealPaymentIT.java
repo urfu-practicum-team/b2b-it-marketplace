@@ -217,7 +217,8 @@ class DealPaymentIT {
                 .isEqualTo("CANCELED");
         withdraw(dealId, dealExecutor).andExpect(status().isConflict());
         mvc.perform(post("/api/v1/deals/" + dealId + "/submissions").header("Authorization", dealExecutor)
-                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("fileIds", List.of(upload(dealExecutor))))))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("comment", "Готово",
+                        "fileIds", List.of(upload(dealExecutor))))))
                 .andExpect(status().isConflict());
 
         cancel(dealId, dealExecutor).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
@@ -240,7 +241,8 @@ class DealPaymentIT {
 
     private void submitResult(UUID dealId, String executor) throws Exception {
         mvc.perform(post("/api/v1/deals/" + dealId + "/submissions").header("Authorization", executor)
-                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("fileIds", List.of(upload(executor))))))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("comment", "Готово",
+                        "fileIds", List.of(upload(executor))))))
                 .andExpect(status().isCreated());
     }
 

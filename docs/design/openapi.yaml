@@ -1166,13 +1166,28 @@ paths:
     get:
       tags: [Deals]
       summary: Текущая ставка комиссии платформы
-      description: Нужна UI для предварительного расчёта выплаты исполнителю.
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CommissionSetting' }
+  /commission/preview:
+    get:
+      tags: [Deals]
+      summary: Предварительный расчёт комиссии и выплаты по текущей ставке
+      description: |
+        Считается той же функцией БД `platform_commission`, что и суммы созданной сделки, поэтому при неизменной
+        ставке расчёт в форме отклика и при выборе исполнителя совпадает с суммами сделки.
+      parameters:
+        - { name: amount, in: query, required: true, schema: { type: number, minimum: 0.01, maximum: 999999999999.99, multipleOf: 0.01 }, example: 128.20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommissionPreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
 
   # -------------------------------------------------------------- WEBHOOKS
   /webhooks/yookassa:
@@ -1927,6 +1942,8 @@ components:
         commissionRate: { type: number, description: 'Ставка комиссии в %, зафиксированная при создании сделки', example: 12.00 }
         commissionAmount: { type: number, description: Комиссия платформы }
         executorPayout: { type: number, description: 'Выплата исполнителю = amount − commissionAmount' }
+        description: { type: string, description: 'Описание задания, зафиксированное при создании сделки' }
+        acceptanceCriteria: { type: string, nullable: true, description: 'Условия приёмки, зафиксированные при создании сделки' }
         status: { $ref: '#/components/schemas/DealStatus' }
         deadlineAt: { type: string, format: date, nullable: true }
         ndaRequired: { type: boolean }
@@ -1953,19 +1970,22 @@ components:
         executorSignedAt: { type: string, format: date-time, nullable: true }
     SubmissionInput:
       type: object
-      required: [fileIds]
+      description: 'FR-11: описание результата обязательно; нужен хотя бы один файл или ссылка на результат.'
+      required: [comment]
       properties:
-        comment: { type: string }
+        comment: { type: string, minLength: 1, maxLength: 5000, description: Описание результата }
         fileIds:
           type: array
-          minItems: 1
+          maxItems: 20
           items: { type: string, format: uuid }
+        resultUrl: { type: string, maxLength: 2048, pattern: '^https?://', description: 'Ссылка на результат, например на опубликованный сайт' }
     Submission:
       type: object
       properties:
         id: { type: string, format: uuid }
         dealId: { type: string, format: uuid }
         comment: { type: string, nullable: true }
+        resultUrl: { type: string, nullable: true }
         files: { type: array, items: { $ref: '#/components/schemas/FileMeta' } }
         status: { $ref: '#/components/schemas/SubmissionStatus' }
         revisionComment: { type: string, nullable: true }
@@ -1976,6 +1996,13 @@ components:
       properties:
         ratePercent: { type: number, minimum: 10, maximum: 15, example: 12.00 }
         updatedAt: { type: string, format: date-time }
+    CommissionPreview:
+      type: object
+      properties:
+        ratePercent: { type: number, example: 12.50 }
+        amount: { type: number, example: 128.20 }
+        commissionAmount: { type: number, example: 16.03 }
+        executorPayout: { type: number, example: 112.17 }
 
     # --------------------------------------------------------- payments
     FundRequest:

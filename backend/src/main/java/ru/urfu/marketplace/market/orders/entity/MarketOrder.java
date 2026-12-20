@@ -73,6 +73,8 @@ public class MarketOrder {
     public Instant getCreatedAt() { return createdAt; }
     public UUID getId() { return id; }
     public String getTitle() { return title; }
+    public String getDescription() { return description; }
+    public String getAcceptanceCriteria() { return acceptanceCriteria; }
     public UUID getCustomerId() { return customerId; }
     public String getStatus() { return status; }
     public String getCategory() { return category; }

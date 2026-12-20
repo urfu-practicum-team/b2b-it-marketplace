@@ -9,4 +9,5 @@ public record DealResponse(UUID id, UUID orderId, String orderTitle, UUID propos
                            BigDecimal amount, String currency, BigDecimal commissionRate, BigDecimal commissionAmount,
                            BigDecimal executorPayout, String status, LocalDate deadlineAt, boolean ndaRequired,
                            Instant createdAt, Instant fundedAt, Instant acceptedAt, Instant completedAt,
-                           Instant cancelledAt, String payoutAccount, String cancelRequestedBy, Instant cancelAgreedAt) {}
+                           Instant cancelledAt, String payoutAccount, String cancelRequestedBy, Instant cancelAgreedAt,
+                           String description, String acceptanceCriteria) {}

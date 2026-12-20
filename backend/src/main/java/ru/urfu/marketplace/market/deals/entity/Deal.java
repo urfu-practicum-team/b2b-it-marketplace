@@ -1,13 +1,13 @@
 package ru.urfu.marketplace.market.deals.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.Generated;
 import ru.urfu.marketplace.market.deals.dto.DealParty;
 import ru.urfu.marketplace.market.deals.dto.DealResponse;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
 import ru.urfu.marketplace.market.proposals.entity.Proposal;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -16,8 +16,6 @@ import java.util.UUID;
 @Entity
 @Table(name = "deals")
 public class Deal {
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
-
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
     private UUID orderId;
@@ -27,6 +25,14 @@ public class Deal {
     private BigDecimal amount;
     private String currency;
     private BigDecimal commissionRate;
+    @Generated
+    @Column(insertable = false, updatable = false)
+    private BigDecimal commissionAmount;
+    @Generated
+    @Column(insertable = false, updatable = false)
+    private BigDecimal executorPayout;
+    private String description;
+    private String acceptanceCriteria;
     private String status;
     private LocalDate deadlineAt;
     private Instant fundedAt;
@@ -52,6 +58,8 @@ public class Deal {
         this.commissionRate = commissionRate;
         status = "PENDING_FUNDING";
         deadlineAt = order.getDeadlineAt();
+        description = order.getDescription();
+        acceptanceCriteria = order.getAcceptanceCriteria();
         createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         updatedAt = createdAt;
     }
@@ -126,11 +134,11 @@ public class Deal {
 
     /** Комиссия считается так же, как вычисляемая колонка в БД: round(amount * rate / 100, 2). */
     public BigDecimal commissionAmount() {
-        return amount.multiply(commissionRate).divide(HUNDRED, 2, RoundingMode.HALF_UP);
+        return commissionAmount;
     }
 
     public BigDecimal executorPayout() {
-        return amount.subtract(commissionAmount());
+        return executorPayout;
     }
 
     public DealResponse response(String orderTitle, boolean ndaRequired, DealParty customer, DealParty executor) {
@@ -140,7 +148,7 @@ public class Deal {
         }
         return new DealResponse(id, orderId, orderTitle, proposalId, customer, executor, amount, currency, commissionRate,
                 commissionAmount(), executorPayout(), status, deadlineAt, ndaRequired, createdAt, fundedAt, acceptedAt,
-                completedAt, cancelledAt, maskedAccount(), cancelRequester, cancelAgreedAt);
+                completedAt, cancelledAt, maskedAccount(), cancelRequester, cancelAgreedAt, description, acceptanceCriteria);
     }
 
     private String maskedAccount() {
