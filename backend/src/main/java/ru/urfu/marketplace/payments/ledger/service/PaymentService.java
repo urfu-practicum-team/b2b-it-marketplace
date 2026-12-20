@@ -61,7 +61,7 @@ public class PaymentService {
                 return started(payment);
             }
         }
-        var key = "deposit-" + UUID.randomUUID();
+        var key = attemptKey("deposit", dealId, DEPOSIT);
         var operation = provider.deposit(new DepositRequest(dealId, key, amount, payout, description,
                 returnUrl.replace("{dealId}", dealId.toString())));
         return started(record(dealId, DEPOSIT, amount, key, operation));

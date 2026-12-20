@@ -17,9 +17,12 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,6 +31,8 @@ class YooKassaPaymentProviderTest {
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, JsonNode> requests = new ConcurrentHashMap<>();
     private final Map<String, String> keys = new ConcurrentHashMap<>();
+    private final List<String> keyLog = new CopyOnWriteArrayList<>();
+    private final Set<String> lostOnce = ConcurrentHashMap.newKeySet();
     private final Map<String, String> responses = new ConcurrentHashMap<>();
     private HttpServer server;
     private YooKassaPaymentProvider provider;
@@ -44,6 +49,20 @@ class YooKassaPaymentProviderTest {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    @Test
+    void repeatsLostDepositWithSameIdempotencyKeys() {
+        responses.put("POST /v3/deals", "{\"id\":\"dl-1\",\"status\":\"opened\"}");
+        responses.put("POST /v3/payments", "{\"id\":\"pay-1\",\"status\":\"pending\"}");
+        lostOnce.add("POST /v3/payments");
+        var request = new DepositRequest(UUID.randomUUID(), "deposit-key-1", money("100"), money("88"), "Сделка",
+                "http://localhost:8081/deals/1");
+
+        assertThatThrownBy(() -> provider.deposit(request)).isInstanceOf(PaymentProviderFailure.class);
+        assertThat(provider.deposit(request).id()).isEqualTo("pay-1");
+        assertThat(keyLog).containsExactly("POST /v3/deals deposit-key-1-deal", "POST /v3/payments deposit-key-1",
+                "POST /v3/deals deposit-key-1-deal", "POST /v3/payments deposit-key-1");
     }
 
     @Test
@@ -137,11 +156,13 @@ class YooKassaPaymentProviderTest {
         var idempotence = exchange.getRequestHeaders().getFirst("Idempotence-Key");
         if (idempotence != null) {
             keys.put(key, idempotence);
+            keyLog.add(key + " " + idempotence);
         }
-        var response = responses.get(key);
+        var lost = lostOnce.remove(key);
+        var response = lost ? "{\"type\":\"error\",\"code\":\"gateway_timeout\"}" : responses.get(key);
         var bytes = (response == null ? "{\"type\":\"error\",\"code\":\"not_found\"}" : response).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(response == null ? 404 : 200, bytes.length);
+        exchange.sendResponseHeaders(lost ? 502 : response == null ? 404 : 200, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
     }

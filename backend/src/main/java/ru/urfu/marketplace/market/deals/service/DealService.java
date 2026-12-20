@@ -25,6 +25,7 @@ import ru.urfu.marketplace.users.profiles.service.ProfileService;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -143,6 +144,15 @@ public class DealService {
         } catch (URISyntaxException ignored) {
         }
         throw new DealRejected(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Укажите ссылку, которая начинается с http:// или https://.");
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, UUID> latestDeals(List<UUID> orderIds) {
+        var result = new HashMap<UUID, UUID>();
+        for (var deal : deals.findByOrderIds(orderIds)) {
+            result.putIfAbsent(deal.getOrderId(), deal.getId());
+        }
+        return result;
     }
 
     DealResponse view(Deal deal) {

@@ -99,9 +99,11 @@ export default function MyOrders({ token, notice, refreshError, retryRefresh, sa
           <p>{order.description}</p>
           <OrderTerms order={order} />
           <div className="order-actions">
-            {order.proposalsCount > 0
-              ? <a className="order-edit order-proposals-link" href={'/orders/' + order.id}>Посмотреть отклики ({order.proposalsCount})</a>
-              : <span className="order-empty-proposals">Пока нет откликов</span>}
+            {order.dealId
+              ? <a className="order-edit order-proposals-link" href={'/deals/' + order.dealId}>Перейти к сделке</a>
+              : order.proposalsCount > 0
+                ? <a className="order-edit order-proposals-link" href={'/orders/' + order.id}>Посмотреть отклики ({order.proposalsCount})</a>
+                : <span className="order-empty-proposals">Пока нет откликов</span>}
             {order.canEdit && <a className="order-edit" href={'/orders/' + order.id + '/edit'}>Редактировать</a>}
             {order.canCancel && <button type="button" className="order-withdraw" disabled={busy || !token} onClick={event => {
               trigger.current = event.currentTarget

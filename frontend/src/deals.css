@@ -29,3 +29,4 @@
 .deal-agreement h3, .deal-agreement p { margin: 0; }
 .deal-agreement div { display: grid; gap: .375rem; }
 .deal-agreement div p { white-space: pre-wrap; }
+.deal-files { display: grid; grid-column: 1 / -1; min-width: 0; gap: .375rem; }

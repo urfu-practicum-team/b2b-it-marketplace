@@ -123,6 +123,15 @@ class DealCreationIT {
         assertThat(decimal(deal, "executorPayout")).isEqualByComparingTo(decimal(choice, "executorPayout"))
                 .isEqualByComparingTo("112.17");
 
+        mvc.perform(get("/api/v1/orders/my/" + order).header("Authorization", customer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dealId").value(deal.get("id").asText()));
+        mvc.perform(get("/api/v1/orders/my").header("Authorization", customer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(order.toString()))
+                .andExpect(jsonPath("$.items[0].dealId").value(deal.get("id").asText()));
+        UUID draft = publish(customer);
+        mvc.perform(get("/api/v1/orders/my/" + draft).header("Authorization", customer))
+                .andExpect(jsonPath("$.dealId").isEmpty());
+
         db.update("update orders set description = 'Изменено', acceptance_criteria = 'Изменено' where id = ?", order);
         mvc.perform(get("/api/v1/deals/" + deal.get("id").asText()).header("Authorization", executor)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.description").value("Описание"))
