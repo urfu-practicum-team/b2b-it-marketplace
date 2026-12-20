@@ -70,7 +70,15 @@ class DealSubmissionIT {
         submit(dealId, otherExecutor, "Готово", List.of(file)).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         submit(dealId, executor, "Готово", List.of()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("Приложите файл или укажите ссылку на результат."));
+        submit(dealId, executor, "   ", List.of(file)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        submit(dealId, executor, null, List.of(file)).andExpect(status().isBadRequest());
+        for (String unsafe : new String[]{"javascript:alert(1)", "ftp://example.test/result", "site.example.test", "https://"}) {
+            submit(dealId, executor, "Готово", List.of(), unsafe).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
         mvc.perform(post("/api/v1/deals/" + dealId + "/submissions").header("Authorization", executor)
                 .contentType(APPLICATION_JSON).content("{\"comment\":\"Готово\"}")).andExpect(status().isBadRequest());
         submit(dealId, executor, "Готово", List.of(file, file)).andExpect(status().isBadRequest());
@@ -94,6 +102,30 @@ class DealSubmissionIT {
         for (String outsider : new String[]{account("CUSTOMER"), otherExecutor}) {
             mvc.perform(get("/api/v1/files/" + file).header("Authorization", outsider)).andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void executorSubmitsDescriptionWithLinkWithoutFiles() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = deal(customer, executor);
+        startWork(dealId);
+
+        submit(dealId, executor, "Сайт опубликован, вход по ссылке", null, "  https://site.example.test/demo?x=1  ")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultUrl").value("https://site.example.test/demo?x=1"))
+                .andExpect(jsonPath("$.files.length()").value(0));
+        assertThat(dealStatus(dealId)).isEqualTo("IN_REVIEW");
+        mvc.perform(get("/api/v1/deals/" + dealId + "/submissions").header("Authorization", customer))
+                .andExpect(jsonPath("$[0].comment").value("Сайт опубликован, вход по ссылке"))
+                .andExpect(jsonPath("$[0].resultUrl").value("https://site.example.test/demo?x=1"));
+
+        revise(dealId, customer, "Добавьте исходники").andExpect(status().isOk());
+        UUID file = upload(executor, "DELIVERABLE");
+        submit(dealId, executor, "Ссылка и архив", List.of(file), "http://site.example.test")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultUrl").value("http://site.example.test"))
+                .andExpect(jsonPath("$.files[0].id").value(file.toString()));
     }
 
     @Test
@@ -216,9 +248,14 @@ class DealSubmissionIT {
     }
 
     private ResultActions submit(UUID dealId, String bearer, String comment, List<UUID> files) throws Exception {
+        return submit(dealId, bearer, comment, files, null);
+    }
+
+    private ResultActions submit(UUID dealId, String bearer, String comment, List<UUID> files, String resultUrl) throws Exception {
         var input = new HashMap<String, Object>();
         input.put("comment", comment);
         input.put("fileIds", files);
+        input.put("resultUrl", resultUrl);
         return mvc.perform(post("/api/v1/deals/" + dealId + "/submissions").header("Authorization", bearer)
                 .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(input)));
     }

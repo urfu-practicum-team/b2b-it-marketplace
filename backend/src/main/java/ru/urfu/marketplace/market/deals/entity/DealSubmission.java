@@ -16,6 +16,7 @@ public class DealSubmission {
     private UUID id;
     private UUID dealId;
     private String comment;
+    private String resultUrl;
     private String status;
     private String revisionComment;
     private Instant submittedAt;
@@ -23,14 +24,20 @@ public class DealSubmission {
 
     protected DealSubmission() {}
 
-    public DealSubmission(UUID dealId, String comment) {
+    public DealSubmission(UUID dealId, String comment, String resultUrl) {
         this.dealId = dealId;
         this.comment = comment;
+        this.resultUrl = resultUrl;
         status = "SUBMITTED";
         submittedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     public UUID getId() { return id; }
+
+    public void accept() {
+        status = "ACCEPTED";
+        reviewedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
 
     public void requestRevision(String comment) {
         status = "REVISION_REQUESTED";
@@ -39,6 +46,6 @@ public class DealSubmission {
     }
 
     public SubmissionResponse response(List<FileMeta> files) {
-        return new SubmissionResponse(id, dealId, comment, files, status, revisionComment, submittedAt, reviewedAt);
+        return new SubmissionResponse(id, dealId, comment, resultUrl, files, status, revisionComment, submittedAt, reviewedAt);
     }
 }

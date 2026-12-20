@@ -35,6 +35,29 @@ it('отправляет предложение с ценой и сроком и
   expect(requests).toEqual([{ coverLetter: 'Сделаю интеграцию и проведу тестирование.', price: 150.25, durationDays: 3 }])
 })
 
+it('при вводе цены показывает исполнителю комиссию и сумму к получению по расчёту сервера', async () => {
+  const previews = []
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    if (url.startsWith('/api/v1/commission/preview')) {
+      previews.push(url)
+      return Response.json({ ratePercent: 12, amount: 20000, commissionAmount: 2400, executorPayout: 17600 })
+    }
+    return Response.json({ id: 'work', title: 'Интеграция', skills: [], proposalAvailability: 'AVAILABLE' })
+  }))
+  openFeed('/orders/work')
+  const price = await screen.findByLabelText('Цена, ₽')
+  const hint = screen.getByText(/Укажите цену, чтобы увидеть комиссию/)
+  expect(price.getAttribute('aria-describedby')).toBe(hint.id)
+
+  fireEvent.change(price, { target: { value: '0' } })
+  fireEvent.change(price, { target: { value: '20000' } })
+  await waitFor(() => expect(hint.textContent).toMatch(/^Комиссия платформы 12\s% — 2\s400\s₽\. Вы получите примерно 17\s600\s₽\.$/))
+  expect(previews).toEqual(['/api/v1/commission/preview?amount=20000'])
+
+  fireEvent.change(price, { target: { value: '1.234' } })
+  expect(hint.textContent).toMatch(/Укажите цену/)
+})
+
 it.each([
   ['PROPOSAL_EXISTS', 'Ваш отклик отправлен.'],
   ['VERIFICATION_REQUIRED', 'Чтобы откликнуться, нужно подтвердить квалификацию.'],

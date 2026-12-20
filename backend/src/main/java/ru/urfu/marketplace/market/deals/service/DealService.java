@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import ru.urfu.marketplace.files.access.dto.FileMeta;
 import ru.urfu.marketplace.files.access.service.FileService;
 import ru.urfu.marketplace.market.deals.dto.DealPage;
 import ru.urfu.marketplace.market.deals.dto.DealParty;
@@ -22,7 +23,10 @@ import ru.urfu.marketplace.users.identity.entity.UserRole;
 import ru.urfu.marketplace.users.identity.service.CurrentUser;
 import ru.urfu.marketplace.users.profiles.service.ProfileService;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -54,7 +58,7 @@ public class DealService {
     /** Вызывается из транзакции принятия отклика: ставка комиссии фиксируется в сделке. */
     @Transactional
     public DealResponse create(MarketOrder order, Proposal proposal) {
-        var deal = deals.save(new Deal(order, proposal, commission.currentRate()));
+        var deal = deals.saveAndFlush(new Deal(order, proposal, commission.currentRate()));
         return respond(List.of(deal)).get(0);
     }
 
@@ -83,12 +87,16 @@ public class DealService {
         if (!executorId.equals(deal.getExecutorId())) {
             throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Сдать результат может только исполнитель сделки.");
         }
-        if (!deal.isInProgress()) {
+        if (!deal.isInProgress() || deal.isCancelAgreed()) {
             throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Сдать результат можно только по сделке в работе.");
         }
-        var comment = input.comment() == null || input.comment().isBlank() ? null : input.comment().strip();
-        var submission = submissions.save(new DealSubmission(dealId, comment));
-        var files = fileService.attachDeliverables(executorId, submission.getId(), input.fileIds());
+        var fileIds = input.fileIds() == null ? List.<UUID>of() : input.fileIds();
+        var resultUrl = resultUrl(input.resultUrl());
+        if (fileIds.isEmpty() && resultUrl == null) {
+            throw new DealRejected(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Приложите файл или укажите ссылку на результат.");
+        }
+        var submission = submissions.save(new DealSubmission(dealId, input.comment().strip(), resultUrl));
+        var files = fileIds.isEmpty() ? List.<FileMeta>of() : fileService.attachDeliverables(executorId, submission.getId(), fileIds);
         deal.submitForReview();
         return submission.response(files);
     }
@@ -100,7 +108,7 @@ public class DealService {
         if (!customerId.equals(deal.getCustomerId())) {
             throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Запросить доработку может только заказчик сделки.");
         }
-        if (!deal.isInReview()) {
+        if (!deal.isInReview() || deal.isCancelAgreed()) {
             throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Доработку можно запросить только по результату на приёмке.");
         }
         var latest = submissions.findFirstByDealIdOrderBySubmittedAtDescIdDesc(dealId)
@@ -121,7 +129,27 @@ public class DealService {
         return list.stream().map(item -> item.response(files.getOrDefault(item.getId(), List.of()))).toList();
     }
 
-    private boolean isParticipant(CurrentUser viewer, Deal deal) {
+    private static String resultUrl(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        var url = value.strip();
+        try {
+            var uri = new URI(url);
+            var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            if ((scheme.equals("http") || scheme.equals("https")) && uri.getHost() != null && !url.matches(".*\\s.*")) {
+                return url;
+            }
+        } catch (URISyntaxException ignored) {
+        }
+        throw new DealRejected(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Укажите ссылку, которая начинается с http:// или https://.");
+    }
+
+    DealResponse view(Deal deal) {
+        return respond(List.of(deal)).get(0);
+    }
+
+    boolean isParticipant(CurrentUser viewer, Deal deal) {
         return viewer.role() == UserRole.ADMIN || viewer.id().equals(deal.getCustomerId())
                 || viewer.id().equals(deal.getExecutorId());
     }

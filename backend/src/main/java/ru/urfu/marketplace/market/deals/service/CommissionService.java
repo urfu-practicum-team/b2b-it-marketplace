@@ -3,6 +3,7 @@ package ru.urfu.marketplace.market.deals.service;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.urfu.marketplace.market.deals.dto.CommissionPreview;
 import ru.urfu.marketplace.market.deals.dto.CommissionSetting;
 import ru.urfu.marketplace.market.deals.entity.PlatformSetting;
 import ru.urfu.marketplace.market.deals.repository.PlatformSettingRepository;
@@ -16,6 +17,7 @@ public class CommissionService {
     static final String KEY = "commission_rate_percent";
     private static final BigDecimal MIN = new BigDecimal("10");
     private static final BigDecimal MAX = new BigDecimal("15");
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("999999999999.99");
 
     private final PlatformSettingRepository settings;
 
@@ -32,6 +34,18 @@ public class CommissionService {
     @Transactional(readOnly = true)
     public BigDecimal currentRate() {
         return current().ratePercent();
+    }
+
+    @Transactional(readOnly = true)
+    public CommissionPreview preview(BigDecimal amount) {
+        if (amount.signum() <= 0 || amount.compareTo(MAX_AMOUNT) > 0 || amount.stripTrailingZeros().scale() > 2) {
+            throw new CommissionRejected(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
+                    "Сумма должна быть больше нуля, не больше 999 999 999 999,99 и указана с точностью до копеек.");
+        }
+        var value = amount.setScale(2, RoundingMode.UNNECESSARY);
+        var rate = currentRate();
+        var fee = settings.commission(value, rate).setScale(2, RoundingMode.UNNECESSARY);
+        return new CommissionPreview(rate, value, fee, value.subtract(fee));
     }
 
     @Transactional

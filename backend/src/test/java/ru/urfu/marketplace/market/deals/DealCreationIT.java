@@ -93,6 +93,45 @@ class DealCreationIT {
     }
 
     @Test
+    void previewMatchesAmountsOfCreatedDealAndDealKeepsAgreedTerms() throws Exception {
+        setCommission("12.50");
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID order = publish(customer);
+
+        mvc.perform(get("/api/v1/commission/preview").param("amount", "128.20")).andExpect(status().isUnauthorized());
+        var preview = body(mvc.perform(get("/api/v1/commission/preview").param("amount", "128.20").header("Authorization", executor))
+                .andExpect(status().isOk()));
+        assertThat(decimal(preview, "ratePercent")).isEqualByComparingTo("12.50");
+        assertThat(decimal(preview, "amount")).isEqualByComparingTo("128.20");
+        assertThat(decimal(preview, "commissionAmount")).isEqualByComparingTo("16.03");
+        assertThat(decimal(preview, "executorPayout")).isEqualByComparingTo("112.17");
+        for (String invalid : new String[]{"0", "-1", "1.234", "1000000000000", "abc"}) {
+            mvc.perform(get("/api/v1/commission/preview").param("amount", invalid).header("Authorization", customer))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        mvc.perform(get("/api/v1/commission/preview").header("Authorization", customer)).andExpect(status().isBadRequest());
+
+        UUID proposal = id(propose(order, executor, new BigDecimal("128.20"), 3));
+        var choice = body(mvc.perform(get("/api/v1/commission/preview").param("amount", "128.20").header("Authorization", customer))
+                .andExpect(status().isOk()));
+        var deal = body(act("/api/v1/proposals/" + proposal + "/accept", customer).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.description").value("Описание"))
+                .andExpect(jsonPath("$.acceptanceCriteria").value("Критерии")));
+        assertThat(decimal(deal, "commissionAmount")).isEqualByComparingTo(decimal(choice, "commissionAmount"))
+                .isEqualByComparingTo("16.03");
+        assertThat(decimal(deal, "executorPayout")).isEqualByComparingTo(decimal(choice, "executorPayout"))
+                .isEqualByComparingTo("112.17");
+
+        db.update("update orders set description = 'Изменено', acceptance_criteria = 'Изменено' where id = ?", order);
+        mvc.perform(get("/api/v1/deals/" + deal.get("id").asText()).header("Authorization", executor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value("Описание"))
+                .andExpect(jsonPath("$.acceptanceCriteria").value("Критерии"))
+                .andExpect(jsonPath("$.commissionAmount").value(16.03))
+                .andExpect(jsonPath("$.executorPayout").value(112.17));
+    }
+
+    @Test
     void commissionRateIsFixedWhenDealIsCreated() throws Exception {
         setCommission("12.00");
         String customer = account("CUSTOMER");
