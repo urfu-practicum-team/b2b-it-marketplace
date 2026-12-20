@@ -170,3 +170,4 @@
   .order-publication button[type="submit"] { width: 100%; }
   .deadline-calendar { position: static; width: 100%; max-width: 21rem; margin-top: .375rem; box-shadow: none; }
 }
+.proposal-fields > .proposal-payout { margin: 0; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }

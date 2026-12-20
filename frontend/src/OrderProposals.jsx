@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { send } from './deals.js'
+import { percent, send } from './deals.js'
 import SelectProposalDialog from './SelectProposalDialog.jsx'
+import useCommissionPreview from './useCommissionPreview.js'
 import useOrderResource from './useOrderResource.js'
 
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0 })
@@ -15,6 +16,8 @@ export function ProposalForm({ token, orderId, availability }) {
   const [submitted, setSubmitted] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [price, setPrice] = useState('')
+  const preview = useCommissionPreview(price, token, 300)
 
   async function submit(event) {
     event.preventDefault()
@@ -64,11 +67,16 @@ export function ProposalForm({ token, orderId, availability }) {
           <small id="proposal-hint">Опишите, как выполните задание. Минимум 20 символов.</small>
         </div>
         <div className="registration-field proposal-term"><label htmlFor="proposal-price">Цена, ₽</label>
-          <input id="proposal-price" name="price" type="number" min="0.01" max="999999999999.99" step="0.01" required />
+          <input id="proposal-price" name="price" type="number" min="0.01" max="999999999999.99" step="0.01" required
+            aria-describedby="proposal-payout" onChange={event => setPrice(event.target.value)} />
         </div>
         <div className="registration-field proposal-term"><label htmlFor="proposal-duration">Срок, дней</label>
           <input id="proposal-duration" name="durationDays" type="number" min="1" max="32767" step="1" required />
         </div>
+        <p id="proposal-payout" className="proposal-payout" aria-live="polite">{preview
+          ? 'Комиссия платформы ' + percent.format(preview.ratePercent) + ' % — ' + money.format(preview.commissionAmount)
+            + '. Вы получите примерно ' + money.format(preview.executorPayout) + '.'
+          : 'Укажите цену, чтобы увидеть комиссию платформы и сумму к получению.'}</p>
         {error && <p className="registration-error" role="alert">{error}</p>}
         <button type="submit" disabled={busy || !token}>{busy ? 'Отправляем…' : 'Отправить отклик'}</button>
       </form>}

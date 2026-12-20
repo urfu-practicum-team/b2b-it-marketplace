@@ -64,7 +64,7 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
     }
   }
 
-  return <main className="orders-main">
+  return <main className="orders-main deal-page">
     <a className="profile-link" href="/deals">К списку сделок</a>
     {notice && <p role="alert">{notice}</p>}
     {refreshError ? <p role="alert">Не удалось обновить сеанс. <button onClick={retryRefresh}>Повторить</button></p>
@@ -96,6 +96,12 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
           </div>}
         </article>
         <DealPayments deal={data} token={token} role={role} attempt={attempt} onChanged={refresh} />
+        <section className="registration-panel proposal-panel deal-agreement" aria-labelledby="agreement-heading">
+          <h2 id="agreement-heading">Условия сделки</h2>
+          <p className="deal-hint">Зафиксированы при выборе исполнителя. По ним сдаётся и принимается результат.</p>
+          <div><h3>Описание задания</h3><p>{data.description}</p></div>
+          <div><h3>Условия приёмки</h3><p>{data.acceptanceCriteria || 'Не указаны'}</p></div>
+        </section>
         {role === 'EXECUTOR' && data.status === 'IN_PROGRESS' && !data.cancelAgreedAt && <SubmitResult dealId={dealId} token={token} onSubmitted={refresh} />}
         <section className="registration-panel proposal-panel" aria-labelledby="submissions-heading">
           <h2 id="submissions-heading">Сданный результат</h2>
@@ -108,6 +114,8 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
                 <span>{submissionStatuses[item.status]}</span>
               </div>
               {item.comment && <p>{item.comment}</p>}
+              {/^https?:\/\//i.test(item.resultUrl ?? '') && <p>Ссылка на результат: <a className="profile-link" href={item.resultUrl}
+                target="_blank" rel="noopener noreferrer">{item.resultUrl}</a></p>}
               {item.files.map(file => <Download key={file.id} file={file} token={token} />)}
               {item.revisionComment && <p className="submission-revision">Комментарий заказчика: {item.revisionComment}</p>}
             </article>)}
