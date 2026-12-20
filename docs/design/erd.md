@@ -61,7 +61,7 @@ Flyway применяет миграции в порядке `V1` → `V1.1` →
 |---|---|
 | `proposals` | Отклики исполнителей на заказы |
 | `deals` | Сделка: заказ + исполнитель + сумма + зафиксированная комиссия |
-| `nda_agreements` | NDA по сделке (снимок текста, подписи сторон) |
+| `nda_agreements` | NDA по сделке (текст и решение исполнителя) |
 | `deal_submissions` | Сдача результата по сделке (итерации приёмки) |
 | `chat_threads` | Диалоги заказчик ↔ исполнитель по заказу |
 | `chat_messages` | Сообщения чата |
@@ -100,7 +100,7 @@ Flyway применяет миграции в порядке `V1` → `V1.1` →
 | **2.** Эскроу до приёмки; спор ≤ 3 раб. дней | `deals`, `payments`, `payment_webhook_events`, `deal_submissions`, `disputes.sla_due_at` | `POST /deals/{id}/fund`, `/submissions`, `/accept`, `/request-revision`, `/disputes`, `POST /webhooks/*`, `POST /admin/disputes/{id}/resolve` | V2 + V3 |
 | **3.** Комиссия настраивается 10–15 % | `platform_settings`, `deals.commission_*` | `GET /commission/current`, `PUT /admin/commission` | V1 + V2 |
 | **4.** Пилот: ≥ 20 сделок, 50+ исполнителей, 10+ заказчиков | `deals`, профили | `GET /admin/stats` | V4 |
-| NDA-шаблоны | `nda_agreements` + `nda_template.txt` | `/deals/{id}/nda`, `/deals/{id}/nda/sign` | V2 |
+| NDA-шаблоны | `nda_agreements` + `nda_template.txt` | `/deals/{id}/nda`, `/deals/{id}/nda/preview`, `/deals/{id}/nda/decision` | V2 |
 | Рейтинги | `reviews`, `executor_profiles.rating_*` | `/deals/{id}/reviews`, `/users/{id}/reviews` | V4 |
 
 Критерий 5 (GTM, юнит-экономика, выход на Allverse) — бизнес-часть, в БД/API не отражается.
@@ -260,8 +260,8 @@ erDiagram
         uuid deal_id FK
         varchar template_version
         text rendered_body
-        timestamptz customer_signed_at
-        timestamptz executor_signed_at
+        varchar status
+        timestamptz decided_at
         timestamptz created_at
     }
     deal_submissions {
@@ -382,7 +382,7 @@ erDiagram
     proposals ||--|| deals : "proposal_id"
     customer_profiles ||--o{ deals : "customer_id"
     executor_profiles ||--o{ deals : "executor_id"
-    deals ||--|| nda_agreements : "deal_id"
+    deals ||--o| nda_agreements : "deal_id"
     deals ||--o{ deal_submissions : "deal_id"
     deal_submissions |o--o{ files : "submission_id"
     orders ||--o{ chat_threads : "order_id"

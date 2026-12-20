@@ -52,14 +52,16 @@ CREATE UNIQUE INDEX ux_deals_order_active
 CREATE INDEX ix_deals_customer ON deals (customer_id, status);
 CREATE INDEX ix_deals_executor ON deals (executor_id, status);
 
-CREATE TABLE nda_agreements (                  -- NDA по сделке: снимок текста + подписи сторон
+CREATE TABLE nda_agreements (                  -- NDA по сделке: текст и решение исполнителя
     id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     deal_id            UUID        NOT NULL UNIQUE REFERENCES deals (id) ON DELETE CASCADE,
     template_version   VARCHAR(16) NOT NULL DEFAULT 'v1',
     rendered_body      TEXT        NOT NULL,
-    customer_signed_at TIMESTAMPTZ,
-    executor_signed_at TIMESTAMPTZ,
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+    status             VARCHAR(16) NOT NULL DEFAULT 'SENT' CHECK (status IN ('SENT', 'ACCEPTED', 'REJECTED')),
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    decided_at         TIMESTAMPTZ,
+    CHECK ((status = 'SENT') = (decided_at IS NULL)),
+    CHECK (decided_at IS NULL OR decided_at >= created_at)
 );
 
 CREATE TABLE deal_submissions (                -- сдача результата (может быть несколько итераций)
@@ -119,7 +121,7 @@ CREATE INDEX ix_notifications_user ON notifications (user_id, read_at, created_a
 
 COMMENT ON TABLE proposals        IS 'Отклики исполнителей на заказы';
 COMMENT ON TABLE deals            IS 'Сделка: заказ + исполнитель + сумма + зафиксированная комиссия';
-COMMENT ON TABLE nda_agreements   IS 'NDA по сделке (снимок текста, подписи сторон)';
+COMMENT ON TABLE nda_agreements   IS 'NDA по сделке (текст и решение исполнителя)';
 COMMENT ON TABLE deal_submissions IS 'Сдача результата по сделке (итерации приёмки)';
 COMMENT ON TABLE chat_threads     IS 'Диалоги заказчик ↔ исполнитель по заказу';
 COMMENT ON TABLE chat_messages    IS 'Сообщения чата';

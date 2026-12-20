@@ -14,11 +14,14 @@ import ru.urfu.marketplace.common.error.ApiError;
 import ru.urfu.marketplace.common.error.FieldError;
 import ru.urfu.marketplace.market.deals.dto.DealPage;
 import ru.urfu.marketplace.market.deals.dto.DealResponse;
+import ru.urfu.marketplace.market.deals.dto.NdaDecisionInput;
+import ru.urfu.marketplace.market.deals.dto.NdaResponse;
 import ru.urfu.marketplace.market.deals.dto.RevisionInput;
 import ru.urfu.marketplace.market.deals.dto.SubmissionInput;
 import ru.urfu.marketplace.market.deals.dto.SubmissionResponse;
 import ru.urfu.marketplace.market.deals.service.DealRejected;
 import ru.urfu.marketplace.market.deals.service.DealService;
+import ru.urfu.marketplace.market.deals.service.NdaService;
 import ru.urfu.marketplace.users.identity.service.CurrentUser;
 
 import java.time.Instant;
@@ -30,7 +33,12 @@ import java.util.UUID;
 public class DealController {
     private final DealService deals;
 
-    public DealController(DealService deals) { this.deals = deals; }
+    private final NdaService nda;
+
+    public DealController(DealService deals, NdaService nda) {
+        this.deals = deals;
+        this.nda = nda;
+    }
 
     @GetMapping("/deals")
     @PreAuthorize("hasAnyRole('CUSTOMER', 'EXECUTOR')")
@@ -43,6 +51,34 @@ public class DealController {
     @GetMapping("/deals/{dealId}")
     public DealResponse get(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID dealId) {
         return deals.get(user, dealId);
+    }
+
+    @GetMapping("/deals/{dealId}/nda")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'EXECUTOR')")
+    public NdaResponse nda(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID dealId) {
+        return nda.get(user.id(), dealId);
+    }
+
+    @GetMapping(value = "/deals/{dealId}/nda/preview", produces = "text/plain;charset=UTF-8")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<String> previewNda(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID dealId) {
+        String text = nda.preview(user, dealId);
+        return ResponseEntity.ok().eTag(NdaService.tag(text)).body(text);
+    }
+
+    @PostMapping("/deals/{dealId}/nda")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public NdaResponse sendNda(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID dealId,
+                               @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        return nda.send(user, dealId, ifMatch);
+    }
+
+    @PostMapping("/deals/{dealId}/nda/decision")
+    @PreAuthorize("hasRole('EXECUTOR')")
+    public NdaResponse decideNda(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID dealId,
+                                 @Valid @RequestBody NdaDecisionInput input) {
+        return nda.decide(user.id(), dealId, input.status());
     }
 
     @PostMapping("/deals/{dealId}/submissions")

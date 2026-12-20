@@ -740,7 +740,7 @@ paths:
       description: |
         Владелец заказа. В одной транзакции: отклик → `ACCEPTED`, остальные `PENDING` → `REJECTED`,
         заказ → `IN_PROGRESS`, создаётся сделка в статусе `PENDING_FUNDING` с зафиксированной текущей ставкой комиссии.
-        Если у заказа `ndaRequired=true`, формируется NDA по шаблону платформы (текст в ресурсах приложения, в БД сохраняется снимок).
+        Заказчик может направить NDA отдельно после создания сделки. Признак `ndaRequired` не блокирует оплату.
       parameters:
         - { $ref: '#/components/parameters/ProposalId' }
       responses:
@@ -797,11 +797,47 @@ paths:
               schema: { $ref: '#/components/schemas/NdaAgreement' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /deals/{dealId}/nda/sign:
     post:
       tags: [Deals]
-      summary: Подписать NDA (электронное согласие стороны)
-      description: Каждая сторона подписывает от своего имени. Пока NDA не подписано обеими сторонами, оплата эскроу недоступна (`409`).
+      summary: Направить NDA выбранному исполнителю
+      description: Только заказчик сделки. Сервер сохраняет неизменяемый текст заполненного шаблона. Повторная отправка запрещена.
+      parameters:
+        - { $ref: '#/components/parameters/DealId' }
+      responses:
+        '201':
+          description: NDA направлен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NdaAgreement' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deals/{dealId}/nda/preview:
+    get:
+      tags: [Deals]
+      summary: Показать заказчику заполненный шаблон без отправки
+      parameters:
+        - { $ref: '#/components/parameters/DealId' }
+      responses:
+        '200':
+          description: Предварительный текст NDA
+          content:
+            text/plain:
+              schema: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deals/{dealId}/nda/decision:
+    post:
+      tags: [Deals]
+      summary: Принять условия NDA или отказаться
+      description: Только выбранный исполнитель может ответить один раз, пока статус документа SENT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [ACCEPTED, REJECTED] }
       parameters:
         - { $ref: '#/components/parameters/DealId' }
       responses:
@@ -1930,7 +1966,6 @@ components:
         status: { $ref: '#/components/schemas/DealStatus' }
         deadlineAt: { type: string, format: date, nullable: true }
         ndaRequired: { type: boolean }
-        ndaSignedByBoth: { type: boolean }
         fundedAt: { type: string, format: date-time, nullable: true }
         acceptedAt: { type: string, format: date-time, nullable: true }
         completedAt: { type: string, format: date-time, nullable: true }
@@ -1949,8 +1984,9 @@ components:
         dealId: { type: string, format: uuid }
         templateVersion: { type: string, example: v1 }
         renderedBody: { type: string }
-        customerSignedAt: { type: string, format: date-time, nullable: true }
-        executorSignedAt: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [SENT, ACCEPTED, REJECTED] }
+        createdAt: { type: string, format: date-time, description: Время направления NDA }
+        decidedAt: { type: string, format: date-time, nullable: true }
     SubmissionInput:
       type: object
       required: [fileIds]

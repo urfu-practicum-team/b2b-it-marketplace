@@ -3,6 +3,8 @@ package ru.urfu.marketplace.market.deals;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -134,6 +136,66 @@ class DealSubmissionIT {
         mvc.perform(get("/api/v1/deals/" + UUID.randomUUID() + "/submissions").header("Authorization", customer))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/deals/" + dealId + "/submissions")).andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ACCEPTED", "REJECTED"})
+    void ndaIsOptionalImmutableAndOnlyTheChosenExecutorCanDecide(String decision) throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        String outsider = executor("Пётр");
+        String otherCustomer = account("CUSTOMER");
+        UUID id = deal(customer, executor);
+        String path = "/api/v1/deals/" + id + "/nda";
+        String preview = path + "/preview";
+        String decide = path + "/decision";
+        var input = Map.<String, Object>of("status", decision);
+
+        mvc.perform(get(preview).header("Authorization", executor)).andExpect(status().isForbidden());
+        mvc.perform(get(preview).header("Authorization", otherCustomer)).andExpect(status().isForbidden());
+        actOnNda(path, otherCustomer).andExpect(status().isForbidden());
+        actOnNda(path, executor).andExpect(status().isForbidden());
+        var draft = mvc.perform(get(preview).header("Authorization", customer))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String text = draft.getContentAsString();
+        assertThat(text).contains(id.toString(), "First Name", "Анна", "Задание").doesNotContain("{{", "Положить в");
+        mvc.perform(get(path).header("Authorization", executor)).andExpect(status().isNotFound());
+        postJson(decide, executor, input).andExpect(status().isConflict());
+        var tag = draft.getHeader("ETag");
+        assertThat(tag).isNotBlank();
+        mvc.perform(post(path).header("Authorization", customer).header("If-Match", "\"stale\""))
+                .andExpect(status().isPreconditionFailed());
+        var sent = body(mvc.perform(post(path).header("Authorization", customer).header("If-Match", tag))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SENT"))
+                .andExpect(jsonPath("$.templateVersion").value("v1")).andExpect(jsonPath("$.createdAt").isNotEmpty())
+                .andExpect(jsonPath("$.renderedBody").value(text)).andExpect(jsonPath("$.decidedAt").doesNotExist()));
+        for (String user : new String[]{customer, executor}) {
+            assertThat(body(mvc.perform(get(path).header("Authorization", user)).andExpect(status().isOk()))).isEqualTo(sent);
+        }
+        for (String user : new String[]{otherCustomer, outsider}) {
+            mvc.perform(get(path).header("Authorization", user)).andExpect(status().isForbidden());
+        }
+        actOnNda(path, customer).andExpect(status().isConflict());
+        postJson(decide, customer, input).andExpect(status().isForbidden());
+        postJson(decide, outsider, input).andExpect(status().isForbidden());
+        postJson(decide, executor, Map.of("status", "SENT")).andExpect(status().isBadRequest());
+        var result = body(postJson(decide, executor, input).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(decision)).andExpect(jsonPath("$.decidedAt").isNotEmpty())
+                .andExpect(jsonPath("$.renderedBody").value(text)));
+        assertThat(result.get("createdAt")).isEqualTo(sent.get("createdAt"));
+        postJson(decide, executor, Map.of("status", decision.equals("ACCEPTED") ? "REJECTED" : "ACCEPTED"))
+                .andExpect(status().isConflict());
+        actOnNda(path, customer).andExpect(status().isConflict());
+        for (String user : new String[]{customer, executor}) {
+            assertThat(body(mvc.perform(get(path).header("Authorization", user)).andExpect(status().isOk()))).isEqualTo(result);
+        }
+        assertThat(dealStatus(id)).isEqualTo("PENDING_FUNDING");
+        startWork(id);
+        submit(id, executor, "Готово", List.of(upload(executor, "DELIVERABLE"))).andExpect(status().isCreated());
+    }
+
+    private ResultActions actOnNda(String path, String user) throws Exception {
+        return mvc.perform(post(path).header("Authorization", user));
     }
 
     private UUID deal(String customer, String executor) throws Exception {

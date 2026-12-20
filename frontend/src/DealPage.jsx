@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { dealHints, dealStatuses, formatDate, formatDateTime, money, percent, send, submissionStatuses } from './deals.js'
 import './deals.css'
 import { Download } from './Portfolio.jsx'
+import DealNda from './DealNda.jsx'
 import RevisionDialog from './RevisionDialog.jsx'
 import SubmitResult from './SubmitResult.jsx'
 import useOrderResource from './useOrderResource.js'
@@ -66,6 +67,7 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
             }}>Запросить доработку</button>
           </div>}
         </article>
+        {(role === 'CUSTOMER' || role === 'EXECUTOR') && <DealNda path={path + '/nda'} token={token} role={role} />}
         {role === 'EXECUTOR' && data.status === 'IN_PROGRESS' && <SubmitResult dealId={dealId} token={token} onSubmitted={refresh} />}
         <section className="registration-panel proposal-panel" aria-labelledby="submissions-heading">
           <h2 id="submissions-heading">Сданный результат</h2>

@@ -6,3 +6,5 @@
 .submission-item h3, .submission-item p { margin: 0; }
 .submission-revision { padding: .5rem .75rem; border-left: 3px solid var(--accent); background: var(--paper); }
 .deal-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.nda-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 1rem; border-block: 1px solid var(--line); margin: 0; }
+.nda-times { font-variant-numeric: tabular-nums; }
