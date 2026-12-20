@@ -15,7 +15,6 @@ export default function SubmitResult({ dealId, token, onSubmitted }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const uploaded = useRef(new Map())
-  const input = useRef(null)
 
   async function submit(event) {
     event.preventDefault()
@@ -97,11 +96,28 @@ export default function SubmitResult({ dealId, token, onSubmitted }) {
           aria-describedby="result-url-hint" />
         <small id="result-url-hint">Например, адрес готового сайта или репозитория. Укажите ссылку, приложите файлы или и то и другое.</small>
       </div>
-      <div className="registration-field">
-        <label htmlFor="result-files">Файлы результата</label>
-        <input id="result-files" ref={input} type="file" multiple onChange={event => setFiles([...event.target.files])}
-          aria-describedby="result-files-hint" />
-        <small id="result-files-hint">До 20 файлов, каждый не больше 10 МБ.</small>
+      <div className="deal-files">
+        <strong id="result-files-label">Файлы результата</strong>
+        <div className="portfolio-attachment">
+          <label className="file-picker">
+            <input id="result-files" className="visually-hidden" type="file" multiple disabled={busy}
+              aria-labelledby="result-files-label" aria-describedby="result-files-hint" onChange={event => {
+                const picked = [...event.target.files]
+                event.target.value = ''
+                if (picked.length) {
+                  setFiles(current => [...current, ...picked])
+                  setError('')
+                }
+              }} />
+            {files.length ? 'Добавить файлы' : 'Прикрепить файлы'}
+          </label>
+          <span id="result-files-hint" className="registration-hint">До 20 файлов, каждый не больше 10 МБ</span>
+        </div>
+        {files.map((file, index) => <div className="portfolio-attachment" key={index + file.name}>
+          <span>{file.name}</span>
+          <button type="button" className="attachment-remove" aria-label={'Убрать ' + file.name} disabled={busy}
+            onClick={() => setFiles(current => current.filter((_, position) => position !== index))}>Убрать</button>
+        </div>)}
       </div>
       {error && <p className="registration-error" role="alert">{error}</p>}
       <button type="submit" disabled={busy || !token}>{busy ? 'Отправляем…' : 'Сдать результат'}</button>

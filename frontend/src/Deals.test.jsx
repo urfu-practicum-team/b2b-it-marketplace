@@ -384,7 +384,10 @@ it('не загружает слишком большие файлы и сооб
   expect((await screen.findByRole('alert')).textContent).toBe('Каждый файл должен быть непустым и не больше 10 МБ.')
   expect(calls.some(call => call.method === 'POST')).toBe(false)
 
+  fireEvent.click(screen.getByRole('button', { name: 'Убрать big.bin' }))
   fireEvent.change(input, { target: { files: [new File(['ok'], 'a.zip')] } })
+  expect(screen.getByText('a.zip')).toBeTruthy()
+  expect(screen.queryByText('big.bin')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Статус сделки изменился. Обновите страницу.'))
 })
