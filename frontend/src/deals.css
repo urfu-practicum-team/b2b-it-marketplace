@@ -6,6 +6,18 @@
 .submission-item h3, .submission-item p { margin: 0; }
 .submission-revision { padding: .5rem .75rem; border-left: 3px solid var(--accent); background: var(--paper); }
 .deal-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.nda-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 1rem; border-block: 1px solid var(--line); margin: 0; }
+.nda-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; border-top: 1px solid var(--line); padding-top: .5rem; font-variant-numeric: tabular-nums; }
+.nda-row > span { font-size: .875rem; }
+.registration .nda-open { margin: 0 0 0 auto; padding: .375rem 0; min-height: 2rem; background: transparent; color: var(--accent); border: 0; }
+.registration .nda-open:hover:not(:disabled) { background: transparent; color: #54253d; }
+.registration .nda-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.order-dialog.nda-dialog { width: min(44rem, calc(100% - 2rem)); }
+.nda-dialog h2 { margin: 0; }
+@media (max-width: 40rem) {
+  .registration .nda-open { margin-left: 0; }
+  .nda-row > strong, .nda-row > .deal-hint, .nda-dialog .deal-actions button { width: 100%; }
+}
 .payment-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .payment-item { display: grid; grid-template-columns: minmax(10rem, 1fr) auto minmax(9rem, 1fr) auto; gap: .25rem 1rem;
   padding-top: .5rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

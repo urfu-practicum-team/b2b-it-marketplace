@@ -4,6 +4,7 @@ import './deals.css'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import DealPayments from './DealPayments.jsx'
 import { Download } from './Portfolio.jsx'
+import DealNda from './DealNda.jsx'
 import RevisionDialog from './RevisionDialog.jsx'
 import SubmitResult from './SubmitResult.jsx'
 import useOrderResource from './useOrderResource.js'
@@ -82,8 +83,8 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
             <div><dt>Комиссия платформы</dt><dd>{percent.format(data.commissionRate)} % ({money.format(data.commissionAmount)})</dd></div>
             <div><dt>Исполнитель получит</dt><dd>{money.format(data.executorPayout)}</dd></div>
             {data.deadlineAt && <div><dt>Срок</dt><dd>{formatDate(data.deadlineAt)}</dd></div>}
-            {data.ndaRequired && <div><dt>NDA</dt><dd>Требуется</dd></div>}
           </dl>
+          {(role === 'CUSTOMER' || role === 'EXECUTOR') && <DealNda key={path} path={path + '/nda'} token={token} role={role} required={data.ndaRequired} />}
           {role === 'CUSTOMER' && data.status === 'IN_REVIEW' && !data.cancelAgreedAt && <div className="deal-actions">
             <button type="button" onClick={() => {
               setError('')

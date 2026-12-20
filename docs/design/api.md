@@ -2,7 +2,7 @@
 
 Описание API для команды разработки и защиты проекта. Формальный контракт — `openapi.yaml` (OpenAPI 3.0.3); интерактивная версия — `api.html`. Таблицы эндпоинтов ниже строятся из спецификации, поэтому с ней не расходятся.
 
-**Объём:** 66 путей, 76 операций, 69 схем. Эндпоинты разложены по тем же вехам, что и миграции БД (V1–V4).
+**Объём:** 70 путей, 81 операция, 71 схема. Эндпоинты разложены по тем же вехам, что и миграции БД (V1–V4).
 
 ## 1. Общие соглашения
 
@@ -83,9 +83,11 @@ sequenceDiagram
     E->>API: POST /orders/{id}/proposals (нужна верификация)
     C->>API: POST /proposals/{id}/accept
     API-->>C: Deal (PENDING_FUNDING), комиссия зафиксирована
-    opt заказ с NDA
-        C->>API: POST /deals/{id}/nda/sign
-        E->>API: POST /deals/{id}/nda/sign
+    opt заказчик решил направить NDA
+        C->>API: GET /deals/{id}/nda/preview
+        C->>API: POST /deals/{id}/nda
+        E->>API: GET /deals/{id}/nda
+        E->>API: POST /deals/{id}/nda/decision (ACCEPTED или REJECTED)
     end
     C->>API: POST /deals/{id}/fund (Idempotency-Key)
     API->>P: создать платёж
@@ -224,7 +226,7 @@ sequenceDiagram
   "id": "…", "status": "PENDING_FUNDING",
   "amount": 100000.00, "currency": "RUB",
   "commissionRate": 12.00, "commissionAmount": 12000.00, "executorPayout": 88000.00,
-  "ndaRequired": true, "ndaSignedByBoth": false
+  "ndaRequired": true
 }
 ```
 
@@ -238,7 +240,7 @@ sequenceDiagram
 
 ## 5. Все эндпоинты
 
-### V1 · Ядро (веха до 15.11) — 33 эндпоинтов
+### V1 · Ядро (веха до 15.11) — 36 эндпоинтов
 
 **Auth**
 
@@ -316,6 +318,7 @@ sequenceDiagram
 | Метод | Путь | Доступ | Назначение |
 |---|---|---|---|
 | `GET` | `/commission/current` | любой авторизованный | Текущая ставка комиссии платформы |
+| `GET` | `/commission/preview` | любой авторизованный | Предварительный расчёт комиссии и выплаты |
 
 **Admin**
 
@@ -327,7 +330,7 @@ sequenceDiagram
 | `POST` | `/admin/orders/{orderId}/block` | ADMIN | Заблокировать заказ (модерация) |
 | `PUT` | `/admin/commission` | ADMIN | Установить ставку комиссии платформы |
 
-### V2 · Сделки (веха до 29.11) — 24 эндпоинтов
+### V2 · Сделки (веха до 29.11) — 26 эндпоинтов
 
 **Proposals**
 
@@ -347,7 +350,9 @@ sequenceDiagram
 | `GET` | `/deals` | CUSTOMER, EXECUTOR | Мои сделки |
 | `GET` | `/deals/{dealId}` | участники сделки | Карточка сделки |
 | `GET` | `/deals/{dealId}/nda` | участники сделки | NDA по сделке |
-| `POST` | `/deals/{dealId}/nda/sign` | участники сделки | Подписать NDA (электронное согласие стороны) |
+| `GET` | `/deals/{dealId}/nda/preview` | заказчик сделки | Предпросмотр заполненного шаблона |
+| `POST` | `/deals/{dealId}/nda` | заказчик сделки | Однократно направить NDA |
+| `POST` | `/deals/{dealId}/nda/decision` | исполнитель сделки | Принять условия или отказаться |
 | `GET` | `/deals/{dealId}/submissions` | участники сделки | История сдачи результата |
 | `POST` | `/deals/{dealId}/submissions` | EXECUTOR (сделки) | Сдать результат на приёмку |
 | `POST` | `/deals/{dealId}/accept` | CUSTOMER (сделки) | Принять результат |

@@ -271,6 +271,85 @@ it('показывает пустой список и листает стран�
   expect(calls.some(call => call.url === '/api/v1/deals?page=1')).toBe(true)
 })
 
+const nda = { renderedBody: 'Соглашение по сделке № 1', status: 'SENT', createdAt: deal.createdAt, decidedAt: null }
+
+it('заказчик видит текст до подтверждения и направляет NDA даже без отметки в задании', async () => {
+  let sent = false
+  const calls = serve({
+    'GET /api/v1/deals/deal-1': () => Response.json({ ...deal, ndaRequired: false }),
+    'GET /api/v1/deals/deal-1/submissions': () => Response.json([]),
+    'GET /api/v1/deals/deal-1/nda': () => sent ? Response.json(nda) : new Response(null, { status: 404 }),
+    'GET /api/v1/deals/deal-1/nda/preview': () => new Response(nda.renderedBody, { headers: { ETag: '"draft"' } }),
+    'POST /api/v1/deals/deal-1/nda': () => {
+      sent = true
+      return Response.json(nda, { status: 201 })
+    },
+  })
+  open('/deals/deal-1')
+  const create = await screen.findByRole('button', { name: 'Сформировать NDA' })
+  fireEvent.click(create)
+  expect(within(await screen.findByRole('dialog')).getByText(nda.renderedBody)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(sent).toBe(false)
+  fireEvent.click(create)
+  fireEvent.click(await screen.findByRole('button', { name: 'Направить NDA' }))
+  expect(await screen.findByText('Ожидает решения')).toBeTruthy()
+  expect(screen.getByText(/^Направлен /)).toBeTruthy()
+  expect(screen.queryByText(nda.renderedBody)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть документ' }))
+  expect(within(screen.getByRole('dialog')).getByText(nda.renderedBody)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Направить NDA|Принять условия|Отклонить NDA/ })).toBeNull()
+  expect(calls.find(call => call.method === 'POST').options.headers['If-Match']).toBe('"draft"')
+})
+
+it('при изменении шаблона или данных сторон требуется новый предпросмотр', async () => {
+  serve({
+    'GET /api/v1/deals/deal-1': () => Response.json(deal),
+    'GET /api/v1/deals/deal-1/submissions': () => Response.json([]),
+    'GET /api/v1/deals/deal-1/nda/preview': () => new Response(nda.renderedBody, { headers: { ETag: '"old"' } }),
+    'POST /api/v1/deals/deal-1/nda': () => new Response(null, { status: 412 }),
+  })
+  open('/deals/deal-1')
+  fireEvent.click(await screen.findByRole('button', { name: 'Сформировать NDA' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Направить NDA' }))
+  expect(await screen.findByText(/Текст NDA изменился/)).toBeTruthy()
+  expect(screen.queryByText(nda.renderedBody)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Сформировать NDA' })).toBeTruthy()
+})
+
+it.each([
+  ['Принять условия', 'ACCEPTED', 'Принят'],
+  ['Отклонить NDA', 'REJECTED', 'Отклонён'],
+])('исполнитель может однократно выбрать «%s»', async (action, status, label) => {
+  let document = nda
+  const calls = serve({
+    'GET /api/v1/deals/deal-1': () => Response.json(deal),
+    'GET /api/v1/deals/deal-1/submissions': () => Response.json([]),
+    'GET /api/v1/deals/deal-1/nda': () => Response.json(document),
+    'POST /api/v1/deals/deal-1/nda/decision': options => {
+      document = { ...nda, ...JSON.parse(options.body), decidedAt: '2026-12-11T12:00:00Z' }
+      return Response.json(document)
+    },
+  })
+  open('/deals/deal-1', 'EXECUTOR', 'ann')
+  const review = await screen.findByRole('button', { name: 'Рассмотреть NDA' })
+  expect(screen.queryByText(nda.renderedBody)).toBeNull()
+  fireEvent.click(review)
+  expect(within(screen.getByRole('dialog')).getByText(nda.renderedBody)).toBeTruthy()
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(review)
+  fireEvent.click(screen.getByRole('button', { name: action }))
+  expect(await screen.findByText(label)).toBeTruthy()
+  expect(screen.getByText(/^Решение принято /)).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть документ' }))
+  expect(within(screen.getByRole('dialog')).getByText(nda.renderedBody)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Принять условия|Отклонить NDA/ })).toBeNull()
+  expect(JSON.parse(calls.find(call => call.method === 'POST').options.body)).toEqual({ status })
+})
+
 it('показывает условия сделки и сданный результат, а заказчик возвращает его на доработку', async () => {
   const state = { status: 'IN_REVIEW', revision: null }
   const calls = serve({
