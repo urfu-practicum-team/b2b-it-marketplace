@@ -29,7 +29,7 @@ function serve(routes) {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     const method = options.method ?? 'GET'
     calls.push({ method, url, options })
-    const route = routes[method + ' ' + url]
+    const route = routes[method + ' ' + url] ?? (method === 'GET' && url.endsWith('/payments') ? () => Response.json([]) : null)
     return route ? route(options) : Response.json({}, { status: 404 })
   }))
   return calls

@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { dealHints, dealStatuses, formatDate, formatDateTime, money, percent, send, submissionStatuses } from './deals.js'
 import './deals.css'
+import ConfirmDialog from './ConfirmDialog.jsx'
+import DealPayments from './DealPayments.jsx'
 import { Download } from './Portfolio.jsx'
 import RevisionDialog from './RevisionDialog.jsx'
 import SubmitResult from './SubmitResult.jsx'
@@ -9,13 +11,14 @@ import useOrderResource from './useOrderResource.js'
 export default function DealPage({ dealId, token, role, notice, refreshError, retryRefresh }) {
   const [attempt, setAttempt] = useState(0)
   const [revising, setRevising] = useState(false)
+  const [accepting, setAccepting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const path = '/deals/' + encodeURIComponent(dealId)
   const deal = useOrderResource(path, token, attempt)
   const submissions = useOrderResource(path + '/submissions', token, attempt)
   const data = token && deal?.data
-  const refresh = () => setAttempt(n => n + 1)
+  const refresh = useCallback(() => setAttempt(n => n + 1), [])
 
   async function requestRevision(comment) {
     if (busy) {
@@ -31,6 +34,28 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
       } else {
         setError(response.status === 409 ? 'Статус сделки изменился. Обновите страницу.'
           : 'Не удалось вернуть результат на доработку. Повторите попытку.')
+      }
+    } catch {
+      setError('Не удалось отправить запрос. Проверьте подключение и повторите попытку.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function accept() {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const response = await send(token, path + '/accept', 'POST')
+      if (response.ok) {
+        setAccepting(false)
+        refresh()
+      } else {
+        setError(response.status === 409 ? 'Статус сделки изменился. Обновите страницу.'
+          : 'Не удалось принять результат. Повторите попытку.')
       }
     } catch {
       setError('Не удалось отправить запрос. Проверьте подключение и повторите попытку.')
@@ -59,14 +84,19 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
             {data.deadlineAt && <div><dt>Срок</dt><dd>{formatDate(data.deadlineAt)}</dd></div>}
             {data.ndaRequired && <div><dt>NDA</dt><dd>Требуется</dd></div>}
           </dl>
-          {role === 'CUSTOMER' && data.status === 'IN_REVIEW' && <div className="deal-actions">
+          {role === 'CUSTOMER' && data.status === 'IN_REVIEW' && !data.cancelAgreedAt && <div className="deal-actions">
             <button type="button" onClick={() => {
+              setError('')
+              setAccepting(true)
+            }}>Принять результат</button>
+            <button type="button" className="order-keep" onClick={() => {
               setError('')
               setRevising(true)
             }}>Запросить доработку</button>
           </div>}
         </article>
-        {role === 'EXECUTOR' && data.status === 'IN_PROGRESS' && <SubmitResult dealId={dealId} token={token} onSubmitted={refresh} />}
+        <DealPayments deal={data} token={token} role={role} attempt={attempt} onChanged={refresh} />
+        {role === 'EXECUTOR' && data.status === 'IN_PROGRESS' && !data.cancelAgreedAt && <SubmitResult dealId={dealId} token={token} onSubmitted={refresh} />}
         <section className="registration-panel proposal-panel" aria-labelledby="submissions-heading">
           <h2 id="submissions-heading">Сданный результат</h2>
           {submissions?.error ? <p role="alert">Не удалось загрузить результат. <button onClick={refresh}>Повторить</button></p>
@@ -83,6 +113,11 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
             </article>)}
         </section>
       </>}
+    {accepting && data && <ConfirmDialog id="accept-result" heading="Принять результат?" keepLabel="Не принимать"
+      confirmLabel="Принять и выплатить" busy={busy} error={error} onDismiss={() => setAccepting(false)} onConfirm={accept}>
+      Сделка будет считаться выполненной, исполнителю будет выплачено {money.format(data.executorPayout)}. Вернуть результат
+      на доработку после этого нельзя.
+    </ConfirmDialog>}
     {revising && <RevisionDialog busy={busy} error={error} onDismiss={() => setRevising(false)} onConfirm={requestRevision} />}
   </main>
 }
