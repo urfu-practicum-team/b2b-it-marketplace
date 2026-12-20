@@ -29,6 +29,14 @@ public class Deal {
     private BigDecimal commissionRate;
     private String status;
     private LocalDate deadlineAt;
+    private Instant fundedAt;
+    private Instant acceptedAt;
+    private Instant completedAt;
+    private Instant cancelledAt;
+    private String payoutAccount;
+    private UUID cancelRequestedBy;
+    private Instant cancelRequestedAt;
+    private Instant cancelAgreedAt;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -53,17 +61,67 @@ public class Deal {
     public UUID getCustomerId() { return customerId; }
     public UUID getExecutorId() { return executorId; }
     public String getStatus() { return status; }
+    public BigDecimal getAmount() { return amount; }
+    public String getPayoutAccount() { return payoutAccount; }
+    public UUID getCancelRequestedBy() { return cancelRequestedBy; }
+    public boolean isPendingFunding() { return "PENDING_FUNDING".equals(status); }
     public boolean isInProgress() { return "IN_PROGRESS".equals(status); }
     public boolean isInReview() { return "IN_REVIEW".equals(status); }
+    public boolean isAccepted() { return "ACCEPTED".equals(status); }
+    public boolean isFundedAndOpen() { return isInProgress() || isInReview(); }
+    public boolean isClosed() { return "COMPLETED".equals(status) || "CANCELLED".equals(status) || "REFUNDED".equals(status); }
+    public boolean isCancelAgreed() { return cancelAgreedAt != null; }
 
     public void submitForReview() {
         status = "IN_REVIEW";
-        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        touch();
     }
 
     public void returnToWork() {
         status = "IN_PROGRESS";
-        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        touch();
+    }
+
+    public void fund() {
+        status = "IN_PROGRESS";
+        fundedAt = touch();
+    }
+
+    public void accept() {
+        status = "ACCEPTED";
+        cancelRequestedBy = null;
+        cancelRequestedAt = null;
+        acceptedAt = touch();
+    }
+
+    public void complete() {
+        status = "COMPLETED";
+        completedAt = touch();
+    }
+
+    public void cancel() {
+        status = "CANCELLED";
+        cancelledAt = touch();
+    }
+
+    public void requestCancel(UUID userId) {
+        cancelRequestedBy = userId;
+        cancelRequestedAt = touch();
+    }
+
+    public void withdrawCancel() {
+        cancelRequestedBy = null;
+        cancelRequestedAt = null;
+        touch();
+    }
+
+    public void agreeCancel() {
+        cancelAgreedAt = touch();
+    }
+
+    public void changePayoutAccount(String account) {
+        payoutAccount = account;
+        touch();
     }
 
     /** Комиссия считается так же, как вычисляемая колонка в БД: round(amount * rate / 100, 2). */
@@ -76,7 +134,21 @@ public class Deal {
     }
 
     public DealResponse response(String orderTitle, boolean ndaRequired, DealParty customer, DealParty executor) {
+        String cancelRequester = null;
+        if (cancelRequestedBy != null) {
+            cancelRequester = cancelRequestedBy.equals(customerId) ? "CUSTOMER" : "EXECUTOR";
+        }
         return new DealResponse(id, orderId, orderTitle, proposalId, customer, executor, amount, currency, commissionRate,
-                commissionAmount(), executorPayout(), status, deadlineAt, ndaRequired, createdAt);
+                commissionAmount(), executorPayout(), status, deadlineAt, ndaRequired, createdAt, fundedAt, acceptedAt,
+                completedAt, cancelledAt, maskedAccount(), cancelRequester, cancelAgreedAt);
+    }
+
+    private String maskedAccount() {
+        return payoutAccount == null ? null : "•••" + payoutAccount.substring(payoutAccount.length() - 4);
+    }
+
+    private Instant touch() {
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        return updatedAt;
     }
 }

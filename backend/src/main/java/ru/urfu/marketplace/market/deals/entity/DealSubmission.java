@@ -32,6 +32,11 @@ public class DealSubmission {
 
     public UUID getId() { return id; }
 
+    public void accept() {
+        status = "ACCEPTED";
+        reviewedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
     public void requestRevision(String comment) {
         status = "REVISION_REQUESTED";
         revisionComment = comment;

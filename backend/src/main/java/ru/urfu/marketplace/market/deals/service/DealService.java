@@ -83,7 +83,7 @@ public class DealService {
         if (!executorId.equals(deal.getExecutorId())) {
             throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Сдать результат может только исполнитель сделки.");
         }
-        if (!deal.isInProgress()) {
+        if (!deal.isInProgress() || deal.isCancelAgreed()) {
             throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Сдать результат можно только по сделке в работе.");
         }
         var comment = input.comment() == null || input.comment().isBlank() ? null : input.comment().strip();
@@ -100,7 +100,7 @@ public class DealService {
         if (!customerId.equals(deal.getCustomerId())) {
             throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Запросить доработку может только заказчик сделки.");
         }
-        if (!deal.isInReview()) {
+        if (!deal.isInReview() || deal.isCancelAgreed()) {
             throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Доработку можно запросить только по результату на приёмке.");
         }
         var latest = submissions.findFirstByDealIdOrderBySubmittedAtDescIdDesc(dealId)
@@ -121,7 +121,11 @@ public class DealService {
         return list.stream().map(item -> item.response(files.getOrDefault(item.getId(), List.of()))).toList();
     }
 
-    private boolean isParticipant(CurrentUser viewer, Deal deal) {
+    DealResponse view(Deal deal) {
+        return respond(List.of(deal)).get(0);
+    }
+
+    boolean isParticipant(CurrentUser viewer, Deal deal) {
         return viewer.role() == UserRole.ADMIN || viewer.id().equals(deal.getCustomerId())
                 || viewer.id().equals(deal.getExecutorId());
     }

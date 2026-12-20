@@ -27,6 +27,10 @@ services:
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-marketplace_app}
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
       MARKETPLACE_PORTFOLIO_DIRECTORY: /var/lib/marketplace/portfolio
+      MARKETPLACE_PAYMENTS_PROVIDER: ${MARKETPLACE_PAYMENTS_PROVIDER:-fake}
+      MARKETPLACE_PAYMENTS_YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      MARKETPLACE_PAYMENTS_YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      MARKETPLACE_PAYMENTS_RETURN_URL: ${MARKETPLACE_PAYMENTS_RETURN_URL:-http://localhost:8081/deals/{dealId}?payment=return}
     volumes:
       - ${MARKETPLACE_PORTFOLIO_DIR:-./data/portfolio}:/var/lib/marketplace/portfolio
     secrets:

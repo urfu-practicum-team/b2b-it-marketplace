@@ -82,6 +82,11 @@ public class MarketOrder {
     public LocalDate getDeadlineAt() { return deadlineAt; }
     public boolean isNdaRequired() { return ndaRequired; }
 
+    public void complete() {
+        status = "COMPLETED";
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
     public void start() {
         status = "IN_PROGRESS";
         updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
