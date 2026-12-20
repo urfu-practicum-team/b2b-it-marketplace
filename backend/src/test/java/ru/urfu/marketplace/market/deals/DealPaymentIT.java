@@ -75,8 +75,9 @@ class DealPaymentIT {
         assertThat(keysOf(dealId)).containsExactly(firstKey, firstKey);
         assertThat(providerId(dealId, "DEPOSIT", "PENDING")).isEqualTo(provider.operationByKey(firstKey).id());
 
-        provider.settle(providerId(dealId, "DEPOSIT", "PENDING"), "CANCELED");
-        webhook("payment.canceled", providerId(dealId, "DEPOSIT", "CANCELED")).andExpect(status().isOk());
+        String firstPayment = providerId(dealId, "DEPOSIT", "PENDING");
+        provider.settle(firstPayment, "CANCELED");
+        webhook("payment.canceled", firstPayment).andExpect(status().isOk());
         deposit(dealId, customer).andExpect(status().isOk());
         assertThat(keysOf(dealId)).containsExactly(firstKey, firstKey, "deposit-" + dealId + "-2");
         assertThat(count(dealId, "DEPOSIT")).isEqualTo(2);
