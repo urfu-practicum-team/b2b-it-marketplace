@@ -27,7 +27,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -61,6 +60,29 @@ class DealPaymentIT {
     @Autowired PaymentReconciliation reconciliation;
 
     @Test
+    void lostDepositResponseIsRetriedWithSameIdempotencyKey() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = deal(customer, executor);
+        String firstKey = "deposit-" + dealId + "-1";
+
+        provider.loseNextResponse();
+        deposit(dealId, customer).andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("PAYMENT_PROVIDER_UNAVAILABLE"));
+        assertThat(count(dealId, "DEPOSIT")).isZero();
+
+        deposit(dealId, customer).andExpect(status().isOk()).andExpect(jsonPath("$.payment.status").value("PENDING"));
+        assertThat(keysOf(dealId)).containsExactly(firstKey, firstKey);
+        assertThat(providerId(dealId, "DEPOSIT", "PENDING")).isEqualTo(provider.operationByKey(firstKey).id());
+
+        provider.settle(providerId(dealId, "DEPOSIT", "PENDING"), "CANCELED");
+        webhook("payment.canceled", providerId(dealId, "DEPOSIT", "CANCELED")).andExpect(status().isOk());
+        deposit(dealId, customer).andExpect(status().isOk());
+        assertThat(keysOf(dealId)).containsExactly(firstKey, firstKey, "deposit-" + dealId + "-2");
+        assertThat(count(dealId, "DEPOSIT")).isEqualTo(2);
+    }
+
+    @Test
     void reserveCountsOnlyAfterProviderConfirmsIt() throws Exception {
         String customer = account("CUSTOMER");
         String executor = executor("Анна");
@@ -71,7 +93,7 @@ class DealPaymentIT {
         var first = body(deposit(dealId, customer).andExpect(status().isOk())
                 .andExpect(jsonPath("$.payment.type").value("DEPOSIT"))
                 .andExpect(jsonPath("$.payment.status").value("PENDING"))
-                .andExpect(jsonPath("$.confirmationUrl").value(containsString("/deals/" + dealId)))
+                .andExpect(jsonPath("$.confirmationUrl").value("http://localhost:8081/deals/" + dealId + "?payment=return"))
                 .andExpect(jsonPath("$.deal.status").value("PENDING_FUNDING")));
         String firstPayment = providerId(dealId, "DEPOSIT", "PENDING");
         provider.settle(firstPayment, "PENDING");
@@ -275,6 +297,10 @@ class DealPaymentIT {
         var body = Map.of("type", "notification", "event", event,
                 "object", Map.of("id", objectId, "status", "succeeded"));
         return mvc.perform(post("/api/v1/webhooks/yookassa").contentType(APPLICATION_JSON).content(json.writeValueAsBytes(body)));
+    }
+
+    private List<String> keysOf(UUID dealId) {
+        return provider.requestedKeys().stream().filter(key -> key.contains(dealId.toString())).toList();
     }
 
     private String providerId(UUID dealId, String type, String status) {

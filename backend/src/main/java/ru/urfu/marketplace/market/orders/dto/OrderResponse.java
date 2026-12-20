@@ -11,4 +11,4 @@ import java.util.UUID;
 public record OrderResponse(UUID id, CustomerSummary customer, String title, String description, String category, String acceptanceCriteria,
                             BigDecimal budgetMin, BigDecimal budgetMax, LocalDate deadlineAt, boolean ndaRequired,
                             String status, Instant publishedAt, Instant createdAt, List<SkillResponse> skills,
-                            boolean canEdit, boolean canCancel, long proposalsCount) { }
+                            boolean canEdit, boolean canCancel, long proposalsCount, UUID dealId) { }

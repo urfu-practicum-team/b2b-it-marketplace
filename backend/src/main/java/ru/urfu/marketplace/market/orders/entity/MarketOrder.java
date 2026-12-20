@@ -94,11 +94,12 @@ public class MarketOrder {
         updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
-    public OrderResponse response(List<SkillResponse> skills, boolean owner, CustomerSummary customer, long proposalsCount) {
+    public OrderResponse response(List<SkillResponse> skills, boolean owner, CustomerSummary customer, long proposalsCount,
+                                  UUID dealId) {
         return new OrderResponse(id, customer, title, description, category, acceptanceCriteria, budgetMin, budgetMax,
                 deadlineAt, ndaRequired, status, publishedAt, createdAt,
                 skills.stream().filter(skill -> skillIds.contains(skill.id())).toList(),
-                owner && isPublished(), owner && isPublished(), proposalsCount);
+                owner && isPublished(), owner && isPublished(), proposalsCount, owner ? dealId : null);
     }
 
     public boolean hasSkills() {

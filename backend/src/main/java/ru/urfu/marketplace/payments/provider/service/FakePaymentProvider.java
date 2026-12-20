@@ -7,10 +7,12 @@ import ru.urfu.marketplace.payments.provider.dto.PayoutRequest;
 import ru.urfu.marketplace.payments.provider.dto.ProviderOperation;
 import ru.urfu.marketplace.payments.provider.dto.RefundRequest;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
@@ -21,6 +23,8 @@ public class FakePaymentProvider implements PaymentProvider {
     private final Set<String> held = ConcurrentHashMap.newKeySet();
     private final Set<String> declined = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean unavailable = new AtomicBoolean();
+    private final AtomicBoolean responseLost = new AtomicBoolean();
+    private final List<String> keys = new CopyOnWriteArrayList<>();
 
     @Override
     public String name() { return "FAKE"; }
@@ -28,20 +32,26 @@ public class FakePaymentProvider implements PaymentProvider {
     @Override
     public ProviderOperation deposit(DepositRequest request) {
         reachable();
-        return byKey.computeIfAbsent(request.idempotencyKey(), key -> store(new ProviderOperation(
+        keys.add(request.idempotencyKey());
+        var operation = byKey.computeIfAbsent(request.idempotencyKey(), key -> store(new ProviderOperation(
                 "fake-pay-" + UUID.randomUUID(), "fake-deal-" + UUID.randomUUID(), "PENDING", request.returnUrl(), null)));
+        return delivered(operation);
     }
 
     @Override
     public ProviderOperation payout(PayoutRequest request) {
         reachable();
-        return byKey.computeIfAbsent(request.idempotencyKey(), key -> immediate("fake-po-", request.providerDealId(), PAYOUT));
+        keys.add(request.idempotencyKey());
+        return delivered(byKey.computeIfAbsent(request.idempotencyKey(),
+                key -> immediate("fake-po-", request.providerDealId(), PAYOUT)));
     }
 
     @Override
     public ProviderOperation refund(RefundRequest request) {
         reachable();
-        return byKey.computeIfAbsent(request.idempotencyKey(), key -> immediate("fake-rf-", request.providerDealId(), REFUND));
+        keys.add(request.idempotencyKey());
+        return delivered(byKey.computeIfAbsent(request.idempotencyKey(),
+                key -> immediate("fake-rf-", request.providerDealId(), REFUND)));
     }
 
     @Override
@@ -73,6 +83,25 @@ public class FakePaymentProvider implements PaymentProvider {
 
     public void failNextRequest() {
         unavailable.set(true);
+    }
+
+    public void loseNextResponse() {
+        responseLost.set(true);
+    }
+
+    public List<String> requestedKeys() {
+        return List.copyOf(keys);
+    }
+
+    public ProviderOperation operationByKey(String idempotencyKey) {
+        return byKey.get(idempotencyKey);
+    }
+
+    private ProviderOperation delivered(ProviderOperation operation) {
+        if (responseLost.getAndSet(false)) {
+            throw new PaymentProviderFailure("Ответ платёжной системы не получен.", null);
+        }
+        return operation;
     }
 
     private void reachable() {
