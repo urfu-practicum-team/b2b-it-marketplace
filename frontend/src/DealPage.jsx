@@ -83,8 +83,8 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
             <div><dt>Комиссия платформы</dt><dd>{percent.format(data.commissionRate)} % ({money.format(data.commissionAmount)})</dd></div>
             <div><dt>Исполнитель получит</dt><dd>{money.format(data.executorPayout)}</dd></div>
             {data.deadlineAt && <div><dt>Срок</dt><dd>{formatDate(data.deadlineAt)}</dd></div>}
-            {data.ndaRequired && <div><dt>NDA</dt><dd>Требуется</dd></div>}
           </dl>
+          {(role === 'CUSTOMER' || role === 'EXECUTOR') && <DealNda key={path} path={path + '/nda'} token={token} role={role} required={data.ndaRequired} />}
           {role === 'CUSTOMER' && data.status === 'IN_REVIEW' && !data.cancelAgreedAt && <div className="deal-actions">
             <button type="button" onClick={() => {
               setError('')
@@ -96,7 +96,6 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
             }}>Запросить доработку</button>
           </div>}
         </article>
-        {(role === 'CUSTOMER' || role === 'EXECUTOR') && <DealNda path={path + '/nda'} token={token} role={role} />}
         <DealPayments deal={data} token={token} role={role} attempt={attempt} onChanged={refresh} />
         <section className="registration-panel proposal-panel deal-agreement" aria-labelledby="agreement-heading">
           <h2 id="agreement-heading">Условия сделки</h2>
