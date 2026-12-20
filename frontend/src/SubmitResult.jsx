@@ -1,22 +1,42 @@
 import { useRef, useState } from 'react'
 import { maxFileSize, maxResultFiles, send } from './deals.js'
 
+function isWebLink(value) {
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname) && !/\s/.test(value)
+  } catch {
+    return false
+  }
+}
+
 export default function SubmitResult({ dealId, token, onSubmitted }) {
   const [files, setFiles] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const uploaded = useRef(new Map())
-  const input = useRef(null)
 
   async function submit(event) {
     event.preventDefault()
     if (busy || !token) {
       return
     }
-    const comment = event.currentTarget.elements.comment.value.trim()
-    if (files.length === 0) {
-      input.current.focus()
-      setError('Прикрепите хотя бы один файл с результатом.')
+    const elements = event.currentTarget.elements
+    const comment = elements.comment.value.trim()
+    const resultUrl = elements.resultUrl.value.trim()
+    if (!comment) {
+      elements.comment.focus()
+      setError('Опишите результат работы.')
+      return
+    }
+    if (files.length === 0 && !resultUrl) {
+      elements.resultUrl.focus()
+      setError('Приложите файл или укажите ссылку на результат.')
+      return
+    }
+    if (resultUrl && !isWebLink(resultUrl)) {
+      elements.resultUrl.focus()
+      setError('Укажите ссылку, которая начинается с http:// или https://.')
       return
     }
     if (files.length > maxResultFiles) {
@@ -47,13 +67,13 @@ export default function SubmitResult({ dealId, token, onSubmitted }) {
         fileIds.push(id)
       }
       const response = await send(token, '/deals/' + encodeURIComponent(dealId) + '/submissions', 'POST',
-        { comment: comment || undefined, fileIds })
+        { comment, fileIds, resultUrl: resultUrl || undefined })
       if (response.ok) {
         onSubmitted()
       } else if (response.status === 409) {
         setError('Статус сделки изменился. Обновите страницу.')
       } else {
-        setError(response.status === 400 ? 'Проверьте комментарий и файлы.' : 'Не удалось сдать результат. Повторите попытку.')
+        setError(response.status === 400 ? 'Проверьте описание, ссылку и файлы.' : 'Не удалось сдать результат. Повторите попытку.')
       }
     } catch (reason) {
       setError(reason.message === '413' ? 'Выберите файлы размером до 10 МБ.' : 'Не удалось отправить результат. Проверьте подключение и повторите попытку.')
@@ -64,16 +84,40 @@ export default function SubmitResult({ dealId, token, onSubmitted }) {
 
   return <section className="registration-panel proposal-panel" aria-labelledby="submit-result-heading">
     <h2 id="submit-result-heading">Сдать результат</h2>
-    <form className="order-fields" onSubmit={submit}>
+    <form className="order-fields" onSubmit={submit} noValidate>
       <div className="registration-field">
-        <label htmlFor="result-comment">Комментарий</label>
-        <textarea id="result-comment" name="comment" rows="3" maxLength="5000" />
+        <label htmlFor="result-comment">Описание результата</label>
+        <textarea id="result-comment" name="comment" rows="3" maxLength="5000" required aria-describedby="result-comment-hint" />
+        <small id="result-comment-hint">Что сделано и как проверить результат по условиям приёмки.</small>
       </div>
       <div className="registration-field">
-        <label htmlFor="result-files">Файлы результата</label>
-        <input id="result-files" ref={input} type="file" multiple onChange={event => setFiles([...event.target.files])}
-          aria-describedby="result-files-hint" />
-        <small id="result-files-hint">До 20 файлов, каждый не больше 10 МБ.</small>
+        <label htmlFor="result-url">Ссылка на результат</label>
+        <input id="result-url" name="resultUrl" type="url" maxLength="2048" inputMode="url" placeholder="https://"
+          aria-describedby="result-url-hint" />
+        <small id="result-url-hint">Например, адрес готового сайта или репозитория. Укажите ссылку, приложите файлы или и то и другое.</small>
+      </div>
+      <div className="deal-files">
+        <strong id="result-files-label">Файлы результата</strong>
+        <div className="portfolio-attachment">
+          <label className="file-picker">
+            <input id="result-files" className="visually-hidden" type="file" multiple disabled={busy}
+              aria-labelledby="result-files-label" aria-describedby="result-files-hint" onChange={event => {
+                const picked = [...event.target.files]
+                event.target.value = ''
+                if (picked.length) {
+                  setFiles(current => [...current, ...picked])
+                  setError('')
+                }
+              }} />
+            {files.length ? 'Добавить файлы' : 'Прикрепить файлы'}
+          </label>
+          <span id="result-files-hint" className="registration-hint">До 20 файлов, каждый не больше 10 МБ</span>
+        </div>
+        {files.map((file, index) => <div className="portfolio-attachment" key={index + file.name}>
+          <span>{file.name}</span>
+          <button type="button" className="attachment-remove" aria-label={'Убрать ' + file.name} disabled={busy}
+            onClick={() => setFiles(current => current.filter((_, position) => position !== index))}>Убрать</button>
+        </div>)}
       </div>
       {error && <p className="registration-error" role="alert">{error}</p>}
       <button type="submit" disabled={busy || !token}>{busy ? 'Отправляем…' : 'Сдать результат'}</button>

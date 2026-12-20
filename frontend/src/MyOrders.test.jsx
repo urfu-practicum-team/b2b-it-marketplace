@@ -52,6 +52,17 @@ it('показывает число откликов первым действи
   expect(request).toHaveBeenCalledTimes(1)
 })
 
+it('у задания со сделкой ведёт в сделку вместо откликов', async () => {
+  const items = [{ ...order, status: 'COMPLETED', proposalsCount: 1, dealId: 'deal-1' },
+    { ...order, id: 'open', title: 'Открытое', proposalsCount: 1, dealId: null }]
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items, page: 0, totalPages: 1 })))
+  open('/orders/my')
+  const link = await screen.findByRole('link', { name: 'Перейти к сделке' })
+  expect(link.pathname).toBe('/deals/deal-1')
+  expect(screen.getAllByRole('link', { name: /Посмотреть отклики/ })).toHaveLength(1)
+  expect(screen.getByRole('link', { name: 'Посмотреть отклики (1)' }).pathname).toBe('/orders/open')
+})
+
 afterEach(() => {
   cleanup()
   clearSession()

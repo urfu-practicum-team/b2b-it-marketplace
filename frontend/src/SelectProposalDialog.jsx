@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { money, percent } from './deals.js'
-import useOrderResource from './useOrderResource.js'
+import useCommissionPreview from './useCommissionPreview.js'
 
 export default function SelectProposalDialog({ proposal, token, busy, error, onDismiss, onConfirm }) {
   const dialog = useRef(null)
   const keep = useRef(null)
-  const commission = useOrderResource('/commission/current', token)
+  const preview = useCommissionPreview(proposal.price, token)
   useEffect(() => {
     const element = dialog.current
     element.showModal()
@@ -20,9 +20,6 @@ export default function SelectProposalDialog({ proposal, token, busy, error, onD
     }
   }
 
-  const rate = commission?.data?.ratePercent
-  const fee = rate === undefined ? null : Math.round(proposal.price * rate) / 100
-
   return <dialog ref={dialog} className="order-dialog" role="alertdialog" aria-labelledby="select-proposal-heading"
     aria-describedby="select-proposal-description" onCancel={event => {
       event.preventDefault()
@@ -31,8 +28,8 @@ export default function SelectProposalDialog({ proposal, token, busy, error, onD
     <h2 id="select-proposal-heading">Выбрать исполнителя?</h2>
     <p id="select-proposal-description">{proposal.executor.displayName} выполнит задание за {money.format(proposal.price)}.
       Остальные отклики будут отклонены, а приём откликов завершится.</p>
-    {fee !== null && <p>Комиссия платформы {percent.format(rate)} %: {money.format(fee)}.
-      Исполнитель получит {money.format(proposal.price - fee)}.</p>}
+    {preview && <p>Комиссия платформы {percent.format(preview.ratePercent)} %: {money.format(preview.commissionAmount)}.
+      Исполнитель получит {money.format(preview.executorPayout)}.</p>}
     {error && <p className="registration-error" role="alert">{error}</p>}
     <div className="order-actions">
       <button ref={keep} type="button" className="order-keep" onClick={dismiss} disabled={busy}>Не выбирать</button>

@@ -47,7 +47,8 @@ public class AccessSecurityConfiguration {
                 paths.matcher(POST, "/api/v1/auth/refresh"),
                 paths.matcher(POST, "/api/v1/auth/logout"));
         var publicRoutes = new OrRequestMatcher(sessionWrites, paths.matcher(GET, "/api/v1/auth/csrf"),
-                paths.matcher(GET, "/api/v1/health"), paths.matcher(GET, "/actuator/health/readiness"));
+                paths.matcher(GET, "/api/v1/health"), paths.matcher(GET, "/actuator/health/readiness"),
+                paths.matcher(POST, "/api/v1/webhooks/yookassa"));
         var csrfCookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrfCookies.setCookiePath("/");
         csrfCookies.setCookieCustomizer(cookie -> {

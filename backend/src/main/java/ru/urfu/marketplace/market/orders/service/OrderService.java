@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
+import ru.urfu.marketplace.market.deals.service.DealService;
 import ru.urfu.marketplace.market.orders.dto.OrderInput;
 import ru.urfu.marketplace.market.orders.dto.OrderPage;
 import ru.urfu.marketplace.market.orders.dto.OrderResponse;
@@ -35,17 +36,19 @@ public class OrderService {
     private final OrderRepository orders;
     private final ProfileService profiles;
     private final ProposalService proposals;
+    private final DealService deals;
 
-    public OrderService(OrderRepository orders, ProfileService profiles, ProposalService proposals) {
+    public OrderService(OrderRepository orders, ProfileService profiles, ProposalService proposals, DealService deals) {
         this.orders = orders;
         this.profiles = profiles;
         this.proposals = proposals;
+        this.deals = deals;
     }
 
     public OrderResponse publish(UUID customerId, OrderInput input) {
         var skills = validate(input, null);
         var order = orders.save(new MarketOrder(customerId, input));
-        return order.response(skills, true, profiles.customerSummaries(List.of(customerId)).get(customerId), 0);
+        return order.response(skills, true, profiles.customerSummaries(List.of(customerId)).get(customerId), 0, null);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -127,9 +130,12 @@ public class OrderService {
             return List.of();
         }
         var customers = profiles.customerSummaries(records.stream().map(MarketOrder::getCustomerId).distinct().toList());
-        var counts = proposals.counts(records.stream().map(MarketOrder::getId).toList());
+        var ids = records.stream().map(MarketOrder::getId).toList();
+        var counts = proposals.counts(ids);
+        var orderDeals = deals.latestDeals(ids);
         return records.stream().map(order -> order.response(skills, order.getCustomerId().equals(viewer),
-                customers.get(order.getCustomerId()), counts.getOrDefault(order.getId(), 0L))).toList();
+                customers.get(order.getCustomerId()), counts.getOrDefault(order.getId(), 0L), orderDeals.get(order.getId())))
+                .toList();
     }
 
     private OrderResponse response(MarketOrder order, UUID viewer) {

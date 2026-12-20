@@ -29,7 +29,7 @@ function serve(routes) {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     const method = options.method ?? 'GET'
     calls.push({ method, url, options })
-    const route = routes[method + ' ' + url]
+    const route = routes[method + ' ' + url] ?? (method === 'GET' && url.endsWith('/payments') ? () => Response.json([]) : null)
     return route ? route(options) : Response.json({}, { status: 404 })
   }))
   return calls
@@ -58,7 +58,8 @@ function ownerRoutes(extra = {}, orderOverride = order) {
   return {
     'GET /api/v1/orders/my/work': () => Response.json(orderOverride),
     'GET /api/v1/orders/work/proposals': () => Response.json(offers),
-    'GET /api/v1/commission/current': () => Response.json(rate),
+    'GET /api/v1/commission/preview?amount=125.55': () => Response.json({ ratePercent: 12, amount: 125.55, commissionAmount: 15.07,
+      executorPayout: 110.48 }),
     ...extra,
   }
 }
@@ -82,6 +83,63 @@ it('владелец подтверждает выбор исполнителя,
   expect(within(screen.getByRole('link', { name: 'Анна' }).closest('article')).getByText('Выбран')).toBeTruthy()
   expect(within(screen.getByRole('link', { name: 'Иван' }).closest('article')).getByText('Отклонён')).toBeTruthy()
   expect(screen.queryAllByRole('button', { name: /Выбрать исполнителя|Отклонить/ })).toHaveLength(0)
+})
+
+it('в диалоге выбора показывает комиссию и выплату по расчёту сервера, а не по округлению в браузере', async () => {
+  serve(ownerRoutes({
+    'GET /api/v1/orders/work/proposals': () => Response.json([{ ...offers[0], price: 128.2 }]),
+    'GET /api/v1/commission/preview?amount=128.2': () => Response.json({ ratePercent: 12.5, amount: 128.2, commissionAmount: 16.03,
+      executorPayout: 112.17 }),
+  }))
+  open('/orders/work')
+  fireEvent.click(await screen.findByRole('button', { name: 'Выбрать исполнителя' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(await within(dialog).findByText(/Комиссия платформы 12,5 %: 16,03/)).toBeTruthy()
+  expect(within(dialog).getByText(/Исполнитель получит 112,17/)).toBeTruthy()
+})
+
+it('показывает условия сделки на этапе ожидания оплаты', async () => {
+  serve({
+    'GET /api/v1/deals/deal-1': () => Response.json({ ...deal, status: 'PENDING_FUNDING', description: 'Сделать сайт\nс формой заявки',
+      acceptanceCriteria: null }),
+    'GET /api/v1/deals/deal-1/submissions': () => Response.json([]),
+  })
+  open('/deals/deal-1', 'EXECUTOR', 'ann')
+  const terms = await screen.findByRole('region', { name: 'Условия сделки' })
+  expect(within(terms).getByText(/Сделать сайт/).textContent).toBe('Сделать сайт\nс формой заявки')
+  expect(within(terms).getByText('Не указаны')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Сданный результат' })).toBeTruthy()
+})
+
+it('исполнитель сдаёт результат ссылкой без файлов, а стороны видят ссылку', async () => {
+  const state = { status: 'IN_PROGRESS', submissions: [] }
+  const linked = { ...submission, comment: 'Сайт опубликован', resultUrl: 'https://site.example.test', files: [] }
+  const calls = serve({
+    'GET /api/v1/deals/deal-1': () => Response.json({ ...deal, status: state.status, description: 'Сделать сайт',
+      acceptanceCriteria: 'Открывается главная' }),
+    'GET /api/v1/deals/deal-1/submissions': () => Response.json(state.submissions),
+    'POST /api/v1/deals/deal-1/submissions': () => {
+      state.status = 'IN_REVIEW'
+      state.submissions = [linked]
+      return Response.json(linked, { status: 201 })
+    },
+  })
+  open('/deals/deal-1', 'EXECUTOR', 'ann')
+  expect(await screen.findByText('Открывается главная')).toBeTruthy()
+  fireEvent.change(await screen.findByLabelText('Описание результата'), { target: { value: 'Сайт опубликован' } })
+  fireEvent.change(screen.getByLabelText('Ссылка на результат'), { target: { value: 'javascript:alert(1)' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Укажите ссылку, которая начинается с http:// или https://.')
+  expect(calls.some(call => call.method === 'POST')).toBe(false)
+
+  fireEvent.change(screen.getByLabelText('Ссылка на результат'), { target: { value: ' https://site.example.test ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
+  const link = await screen.findByRole('link', { name: 'https://site.example.test' })
+  expect(link.getAttribute('href')).toBe('https://site.example.test')
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  const sent = calls.find(call => call.url === '/api/v1/deals/deal-1/submissions' && call.method === 'POST')
+  expect(JSON.parse(sent.options.body)).toEqual({ comment: 'Сайт опубликован', fileIds: [], resultUrl: 'https://site.example.test' })
+  expect(calls.some(call => call.url === '/api/v1/files')).toBe(false)
 })
 
 it('показывает ошибку выбора в диалоге, не меняет список и возвращает фокус при отмене', async () => {
@@ -287,12 +345,15 @@ it('исполнитель сдаёт результат: загружает ф�
   expect(screen.queryByRole('button', { name: 'Запросить доработку' })).toBeNull()
 
   fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
-  expect((await screen.findByRole('alert')).textContent).toBe('Прикрепите хотя бы один файл с результатом.')
+  expect((await screen.findByRole('alert')).textContent).toBe('Опишите результат работы.')
+  expect(document.activeElement).toBe(screen.getByLabelText('Описание результата'))
+  fireEvent.change(screen.getByLabelText('Описание результата'), { target: { value: '  Готово к приёмке  ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Приложите файл или укажите ссылку на результат.')
   expect(calls.some(call => call.method === 'POST')).toBe(false)
 
   const file = new File(['hello'], 'result.zip', { type: 'application/zip' })
   fireEvent.change(screen.getByLabelText('Файлы результата'), { target: { files: [file] } })
-  fireEvent.change(screen.getByLabelText('Комментарий'), { target: { value: '  Готово к приёмке  ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
 
   expect(await screen.findByRole('button', { name: 'Скачать result.zip' })).toBeTruthy()
@@ -315,6 +376,7 @@ it('не загружает слишком большие файлы и сооб
   })
   open('/deals/deal-1', 'EXECUTOR', 'ann')
   const input = await screen.findByLabelText('Файлы результата')
+  fireEvent.change(screen.getByLabelText('Описание результата'), { target: { value: 'Готово' } })
   const big = new File(['x'], 'big.bin')
   Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 })
   fireEvent.change(input, { target: { files: [big] } })
@@ -322,7 +384,10 @@ it('не загружает слишком большие файлы и сооб
   expect((await screen.findByRole('alert')).textContent).toBe('Каждый файл должен быть непустым и не больше 10 МБ.')
   expect(calls.some(call => call.method === 'POST')).toBe(false)
 
+  fireEvent.click(screen.getByRole('button', { name: 'Убрать big.bin' }))
   fireEvent.change(input, { target: { files: [new File(['ok'], 'a.zip')] } })
+  expect(screen.getByText('a.zip')).toBeTruthy()
+  expect(screen.queryByText('big.bin')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Сдать результат' }))
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Статус сделки изменился. Обновите страницу.'))
 })

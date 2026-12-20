@@ -73,6 +73,8 @@ public class MarketOrder {
     public Instant getCreatedAt() { return createdAt; }
     public UUID getId() { return id; }
     public String getTitle() { return title; }
+    public String getDescription() { return description; }
+    public String getAcceptanceCriteria() { return acceptanceCriteria; }
     public UUID getCustomerId() { return customerId; }
     public String getStatus() { return status; }
     public String getCategory() { return category; }
@@ -82,16 +84,22 @@ public class MarketOrder {
     public LocalDate getDeadlineAt() { return deadlineAt; }
     public boolean isNdaRequired() { return ndaRequired; }
 
+    public void complete() {
+        status = "COMPLETED";
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
     public void start() {
         status = "IN_PROGRESS";
         updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
-    public OrderResponse response(List<SkillResponse> skills, boolean owner, CustomerSummary customer, long proposalsCount) {
+    public OrderResponse response(List<SkillResponse> skills, boolean owner, CustomerSummary customer, long proposalsCount,
+                                  UUID dealId) {
         return new OrderResponse(id, customer, title, description, category, acceptanceCriteria, budgetMin, budgetMax,
                 deadlineAt, ndaRequired, status, publishedAt, createdAt,
                 skills.stream().filter(skill -> skillIds.contains(skill.id())).toList(),
-                owner && isPublished(), owner && isPublished(), proposalsCount);
+                owner && isPublished(), owner && isPublished(), proposalsCount, owner ? dealId : null);
     }
 
     public boolean hasSkills() {
