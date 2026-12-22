@@ -3,6 +3,7 @@ import { dealHints, dealStatuses, formatDate, formatDateTime, money, percent, se
 import './deals.css'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import DealPayments from './DealPayments.jsx'
+import DealReview from './DealReview.jsx'
 import { Download } from './Portfolio.jsx'
 import DealNda from './DealNda.jsx'
 import RevisionDialog from './RevisionDialog.jsx'
@@ -97,6 +98,7 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
           </div>}
         </article>
         <DealPayments deal={data} token={token} role={role} attempt={attempt} onChanged={refresh} />
+        {data.status === 'COMPLETED' && <DealReview dealId={dealId} token={token} role={role} />}
         <section className="registration-panel proposal-panel deal-agreement" aria-labelledby="agreement-heading">
           <h2 id="agreement-heading">Условия сделки</h2>
           <p className="deal-hint">Зафиксированы при выборе исполнителя. По ним сдаётся и принимается результат.</p>

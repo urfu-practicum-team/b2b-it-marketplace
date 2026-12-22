@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { levels } from './SkillTags.jsx'
+import { ratingText } from './rating.js'
 import './catalog.css'
 
 function useCatalogRequest(path, token, attempt) {
@@ -79,6 +80,7 @@ function ExecutorRow({ executor }) {
     <span className="catalog-initials" aria-hidden="true">{initials}</span>
     <div className="catalog-person">
       <h2><a href={'/executors/' + userId}>{displayName}</a></h2>
+      <p className="catalog-experience">{executor.verificationStatus === 'VERIFIED' && 'Проверен · '}Рейтинг · {ratingText(executor)}</p>
       {headline && <p>{headline}</p>}
       {experienceYears != null && <p className="catalog-experience">Опыт · {experienceYears} {yearForms[plural.select(experienceYears)]}</p>}
       {topSkills.length > 0 && <ul className="catalog-tags" aria-label="Навыки">
@@ -95,12 +97,15 @@ export default function ExecutorCatalog({ token, notice, refreshError, retryRefr
   const [selected, setSelected] = useState([])
   const [experience, setExperience] = useState('')
   const [rate, setRate] = useState('')
+  const [rating, setRating] = useState('')
+  const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [mobileFilters, setMobileFilters] = useState(false)
   const [page, setPage] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const invalidExperience = experience !== '' && !/^\d+$/.test(experience) || Number(experience) > 60
   const invalidRate = rate !== '' && !/^\d{1,8}([.,]\d{0,2})?$/.test(rate)
-  const invalid = invalidExperience || invalidRate
+  const invalidRating = rating !== '' && !/^([0-4]([.,]\d?)?|5([.,]0?)?)$/.test(rating)
+  const invalid = invalidExperience || invalidRate || invalidRating
   const query = new URLSearchParams({ page })
   if (selected.length) {
     query.set('skillIds', selected.map(skill => skill.id).join(','))
@@ -115,9 +120,15 @@ export default function ExecutorCatalog({ token, notice, refreshError, retryRefr
   if (rate) {
     query.set('maxHourlyRate', String(Number(rate.replace(',', '.'))))
   }
+  if (rating) {
+    query.set('minRating', String(Number(rating.replace(',', '.'))))
+  }
+  if (verifiedOnly) {
+    query.set('verifiedOnly', 'true')
+  }
   const skills = useCatalogRequest('/skills', token, attempt)
   const results = useCatalogRequest('/executors?' + query, invalid ? null : token, attempt)
-  const activeCount = selected.length + Number(!!experience) + Number(!!rate)
+  const activeCount = selected.length + Number(!!experience) + Number(!!rate) + Number(!!rating) + Number(verifiedOnly)
 
   function update(setter, value) {
     setter(value)
@@ -128,6 +139,8 @@ export default function ExecutorCatalog({ token, notice, refreshError, retryRefr
     setSelected([])
     setExperience('')
     setRate('')
+    setRating('')
+    setVerifiedOnly(false)
     setPage(0)
   }
 
@@ -162,6 +175,19 @@ export default function ExecutorCatalog({ token, notice, refreshError, retryRefr
             </span>
           </label>
           {invalidRate && <p className="registration-error" id="rate-error">Введите сумму от 0 до 99 999 999,99 ₽.</p>}
+          <label className="catalog-field">
+            <strong>Рейтинг, от</strong>
+            <span className="catalog-number">
+              <input inputMode="decimal" placeholder="Любой" value={rating} aria-invalid={invalidRating}
+                aria-describedby={invalidRating ? 'rating-error' : undefined} onChange={event => update(setRating, event.target.value)} />
+              <span aria-hidden="true">из 5</span>
+            </span>
+          </label>
+          {invalidRating && <p className="registration-error" id="rating-error">Введите число от 0 до 5, не больше одного знака после запятой.</p>}
+          <label className="catalog-check">
+            <input type="checkbox" checked={verifiedOnly} onChange={event => update(setVerifiedOnly, event.target.checked)} />
+            Только проверенные
+          </label>
           {activeCount > 0 && <button type="button" className="catalog-reset" onClick={reset}>Сбросить фильтры</button>}
         </div>
       </aside>

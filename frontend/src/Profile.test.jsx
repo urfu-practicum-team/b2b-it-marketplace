@@ -17,6 +17,12 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+const noReviews = { items: [], page: 0, size: 20, totalItems: 0, totalPages: 0 }
+
+function servePublicProfile(profile) {
+  vi.stubGlobal('fetch', async url => Response.json(url.includes('/reviews') ? noReviews : profile))
+}
+
 function openProfile(role, request) {
   saveSession({ ...user, role }, tokens)
   window.history.replaceState(null, '', '/profile')
@@ -226,7 +232,7 @@ it('после отказа сохранить порядок возвращае
 it('отображает в публичном профиле навыки в порядке API', async () => {
   saveSession({ ...user, role: 'CUSTOMER' }, tokens)
   window.history.replaceState(null, '', '/executors/' + user.id)
-  vi.stubGlobal('fetch', async () => Response.json({ ...executor, skills: savedSkills }))
+  servePublicProfile({ ...executor, skills: savedSkills })
   render(<App />)
   const article = await screen.findByRole('article')
   expect(within(article).getAllByRole('listitem').map(item => item.textContent))
@@ -241,6 +247,7 @@ it('после входа по ссылке открывает заказчик�
     .mockResolvedValueOnce(Response.json({ ...executor, headline: 'Инженер', bio: 'Разработка API', experienceYears: 3,
       university: 'Скрытый вуз', isStudent: false,
       skills: [{ skill, level: 'MIDDLE' }] }))
+    .mockResolvedValueOnce(Response.json(noReviews))
   mockAuthServer(request)
   render(<App />)
   await screen.findByRole('heading', { name: 'Вход' })
@@ -256,7 +263,7 @@ it('после входа по ссылке открывает заказчик�
   expect(within(profile).queryByText('Скрытый вуз')).toBeNull()
   expect(screen.queryByRole('form')).toBeNull()
   expect(window.location.pathname).toBe('/executors/' + user.id)
-  expect(request).toHaveBeenLastCalledWith('/api/v1/executors/' + user.id, expect.objectContaining({
+  expect(request).toHaveBeenCalledWith('/api/v1/executors/' + user.id, expect.objectContaining({
     headers: { Authorization: 'Bearer access' },
   }))
 })
@@ -326,7 +333,7 @@ it.each([[0, 'лет'], [1, 'год'], [4, 'года'], [11, 'лет'], [21, 'г
   'склоняет единицу опыта для %i', async (years, word) => {
     saveSession(user, tokens)
     window.history.replaceState(null, '', '/executors/' + user.id)
-    vi.stubGlobal('fetch', async () => Response.json({ ...executor, experienceYears: years }))
+    servePublicProfile({ ...executor, experienceYears: years })
     render(<App />)
     expect(await screen.findByText(years + ' ' + word)).toBeTruthy()
   },

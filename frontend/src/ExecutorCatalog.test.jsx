@@ -58,3 +58,52 @@ it('показывает профили, применяет все выбран�
   expect(await screen.findByRole('link', { name: 'Павел' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Анна' })).toBeTruthy()
 })
+
+it('фильтрует по минимальному рейтингу и подтверждённой квалификации', async () => {
+  const executors = [
+    { userId: 'one', displayName: 'Анна', ratingAvg: 4.5, ratingCount: 2, verificationStatus: 'VERIFIED', topSkills: [] },
+    { userId: 'two', displayName: 'Павел', ratingAvg: 4.8, ratingCount: 5, verificationStatus: 'NOT_VERIFIED', topSkills: [] },
+    { userId: 'three', displayName: 'Олег', ratingAvg: 0, ratingCount: 0, verificationStatus: 'VERIFIED', topSkills: [] },
+  ]
+  const queries = []
+  saveSession({ id: 'customer', role: 'CUSTOMER', fullName: 'Ирина' }, { accessToken: 'access', expiresIn: 900 })
+  window.history.replaceState(null, '', '/executors')
+  vi.stubGlobal('fetch', async path => {
+    if (path === '/api/v1/skills') {
+      return Response.json([])
+    }
+    const params = new URL(path, window.location.origin).searchParams
+    queries.push(params.toString())
+    const items = executors.filter(executor => (!params.has('minRating')
+        || (executor.ratingCount > 0 && executor.ratingAvg >= Number(params.get('minRating'))))
+      && (params.get('verifiedOnly') !== 'true' || executor.verificationStatus === 'VERIFIED'))
+    return Response.json({ totalPages: 1, totalItems: items.length, items })
+  })
+  render(<App />)
+  expect(await screen.findByText('Проверен · Рейтинг · 4,5 · 2 отзыва')).toBeTruthy()
+  expect(screen.getByText('Рейтинг · 4,8 · 5 отзывов')).toBeTruthy()
+  expect(screen.getByText('Проверен · Рейтинг · Нет оценок')).toBeTruthy()
+
+  const rating = screen.getByRole('textbox', { name: /Рейтинг, от/ })
+  fireEvent.change(rating, { target: { value: '4,5' } })
+  expect(await screen.findByText('Найдено: 2')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Олег' })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Только проверенные' }))
+  expect(await screen.findByText('Найдено: 1')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Анна' })).toBeTruthy()
+  expect(queries.at(-1)).toBe('page=0&minRating=4.5&verifiedOnly=true')
+
+  const sent = queries.length
+  for (const value of ['5,1', '6', '4,55', '-1', 'пять']) {
+    fireEvent.change(rating, { target: { value } })
+    expect(screen.getByText('Введите число от 0 до 5, не больше одного знака после запятой.')).toBeTruthy()
+    expect(rating.getAttribute('aria-invalid')).toBe('true')
+  }
+  expect(queries).toHaveLength(sent)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }))
+  expect(await screen.findByText('Найдено: 3')).toBeTruthy()
+  expect(rating.value).toBe('')
+  expect(screen.getByRole('checkbox', { name: 'Только проверенные' }).checked).toBe(false)
+  expect(queries.at(-1)).toBe('page=0')
+})
