@@ -11,6 +11,7 @@ import ru.urfu.marketplace.users.profiles.dto.ExecutorPage;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSummary;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileResponse;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorProfileUpdate;
+import ru.urfu.marketplace.users.profiles.dto.ExecutorRating;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillInput;
 import ru.urfu.marketplace.users.profiles.dto.ExecutorSkillResponse;
 import ru.urfu.marketplace.users.profiles.dto.SkillResponse;
@@ -31,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -82,7 +84,8 @@ public class ProfileService {
     }
 
     public ExecutorPage catalog(Set<Short> skillIds, Map<Short, SkillLevel> minimumLevels,
-                                Short minExperienceYears, BigDecimal maxHourlyRate, int page, int size) {
+                                Short minExperienceYears, BigDecimal maxHourlyRate, BigDecimal minRating,
+                                boolean verifiedOnly, int page, int size) {
         var sort = Sort.by(Sort.Order.desc("ratingAvg"), Sort.Order.asc("userId"));
         var junior = new HashSet<Short>();
         var middle = new HashSet<Short>();
@@ -95,9 +98,16 @@ public class ProfileService {
             }
         }
         var result = executors.catalog(junior, middle, senior, skillIds.size(), minExperienceYears,
-                maxHourlyRate, PageRequest.of(page, size, sort));
+                maxHourlyRate, minRating, verifiedOnly, PageRequest.of(page, size, sort));
         return new ExecutorPage(page, size, result.getTotalElements(), result.getTotalPages(),
                 result.stream().map(ExecutorProfile::toSummary).toList());
+    }
+
+    @Transactional
+    public void updateRating(UUID executorId, Supplier<ExecutorRating> calculation) {
+        executors.findByUserId(executorId).orElseThrow(ProfileNotFound::new);
+        var rating = calculation.get();
+        executors.updateRating(executorId, rating.average(), rating.count());
     }
 
     @Transactional

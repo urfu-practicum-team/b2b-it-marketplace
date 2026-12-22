@@ -5,6 +5,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import ru.urfu.marketplace.users.profiles.entity.ExecutorProfile;
 
@@ -21,6 +22,8 @@ public interface ExecutorProfileRepository extends JpaRepository<ExecutorProfile
             where u.status = ACTIVE and u.role = EXECUTOR
               and (:minExperienceYears is null or p.experienceYears >= :minExperienceYears)
               and (:maxHourlyRate is null or p.hourlyRate <= :maxHourlyRate)
+              and (:minRating is null or (p.ratingCount > 0 and p.ratingAvg >= :minRating))
+              and (:verifiedOnly = false or p.verificationStatus = 'VERIFIED')
               and (:skillCount = 0 or :skillCount = (
                   select count(s.skill.id) from ExecutorProfile candidate join candidate.skills s
                   where candidate.userId = p.userId and (s.skill.id in :junior
@@ -28,7 +31,13 @@ public interface ExecutorProfileRepository extends JpaRepository<ExecutorProfile
                     or (s.skill.id in :senior and s.level = SENIOR))))
             """)
     Page<ExecutorProfile> catalog(Set<Short> junior, Set<Short> middle, Set<Short> senior,
-                                  long skillCount, Short minExperienceYears, BigDecimal maxHourlyRate, Pageable pageable);
+                                  long skillCount, Short minExperienceYears, BigDecimal maxHourlyRate,
+                                  BigDecimal minRating, boolean verifiedOnly, Pageable pageable);
+
+    @Modifying
+    @Query(value = "update executor_profiles set rating_avg = :average, rating_count = :count where user_id = :userId",
+            nativeQuery = true)
+    void updateRating(UUID userId, BigDecimal average, int count);
 
     /**
      * Загружает профиль перед изменением сведений или навыков. Блокировка действует до конца

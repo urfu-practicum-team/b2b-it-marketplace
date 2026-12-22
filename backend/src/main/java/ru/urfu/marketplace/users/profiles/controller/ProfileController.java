@@ -78,9 +78,12 @@ public class ProfileController {
                                 @RequestParam(defaultValue = "") List<String> skillLevels,
                                 @RequestParam(required = false) @Min(0) @Max(60) Short minExperienceYears,
                                 @RequestParam(required = false) @Min(0) @Digits(integer = 8, fraction = 2) BigDecimal maxHourlyRate,
+                                @RequestParam(required = false) @Min(0) @Max(5) @Digits(integer = 1, fraction = 1) BigDecimal minRating,
+                                @RequestParam(defaultValue = "false") boolean verifiedOnly,
                                 @RequestParam(defaultValue = "0") @Min(0) int page,
                                 @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return profiles.catalog(skillIds, minimumLevels(skillIds, skillLevels), minExperienceYears, maxHourlyRate, page, size);
+        return profiles.catalog(skillIds, minimumLevels(skillIds, skillLevels), minExperienceYears, maxHourlyRate,
+                minRating, verifiedOnly, page, size);
     }
 
     private Map<Short, SkillLevel> minimumLevels(Set<Short> skillIds, List<String> filters) {

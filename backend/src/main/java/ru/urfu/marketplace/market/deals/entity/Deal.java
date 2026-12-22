@@ -76,6 +76,7 @@ public class Deal {
     public boolean isInProgress() { return "IN_PROGRESS".equals(status); }
     public boolean isInReview() { return "IN_REVIEW".equals(status); }
     public boolean isAccepted() { return "ACCEPTED".equals(status); }
+    public boolean isCompleted() { return "COMPLETED".equals(status); }
     public boolean isFundedAndOpen() { return isInProgress() || isInReview(); }
     public boolean isClosed() { return "COMPLETED".equals(status) || "CANCELLED".equals(status) || "REFUNDED".equals(status); }
     public boolean isCancelAgreed() { return cancelAgreedAt != null; }
