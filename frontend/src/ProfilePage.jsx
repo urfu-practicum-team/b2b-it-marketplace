@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { CustomerForm, ExecutorForm, SkillsForm, availability } from './ProfileForms.jsx'
 import { SkillTag } from './SkillTags.jsx'
 import Portfolio from './Portfolio.jsx'
+import ExecutorReviews from './ExecutorReviews.jsx'
+import { ratingText } from './rating.js'
 import './profile.css'
 
 export default function ProfilePage({ session, executorId, expired, refreshError, retryRefresh, notice }) {
@@ -79,6 +81,7 @@ export default function ProfilePage({ session, executorId, expired, refreshError
           </> : !expired && <p role="status">Загружаем профиль…</p>}
           {loaded && (executorId || executor) && <Portfolio initialItems={loaded.profile.portfolio || []}
             token={token} editable={executor && !executorId} />}
+          {loaded && executorId && <ExecutorReviews executorId={executorId} token={token} />}
         </div>
       </main>
   )
@@ -131,6 +134,7 @@ function PublicProfile({ profile }) {
     </header>
     {bio && <p className="profile-bio">{bio}</p>}
     <dl>
+      <div><dt>Рейтинг</dt><dd>{ratingText(profile)}</dd></div>
       {experienceYears != null && <div><dt>Опыт работы</dt><dd>{experienceYears} {yearForms[plural.select(experienceYears)]}</dd></div>}
       {hourlyRate != null && <div><dt>Ставка в час</dt><dd>{Number(hourlyRate).toLocaleString('ru-RU')} ₽</dd></div>}
       {profile.availability && <div><dt>Доступность</dt><dd>{availability[profile.availability]}</dd></div>}

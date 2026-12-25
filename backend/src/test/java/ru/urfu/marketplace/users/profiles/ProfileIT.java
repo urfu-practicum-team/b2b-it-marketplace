@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -52,6 +53,7 @@ class ProfileIT {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired AccountSecurityService accounts;
+    @Autowired JdbcTemplate db;
     private final Map<String, Cookie> refreshCookies = new java.util.HashMap<>();
 
     @Test
@@ -130,6 +132,38 @@ class ProfileIT {
                 .andExpect(jsonPath("$.items[*].userId").value(contains(beginnerId)));
         for (String invalid : List.of("minExperienceYears=-1", "minExperienceYears=61", "minExperienceYears=1.5",
                 "maxHourlyRate=-1", "maxHourlyRate=100000000", "maxHourlyRate=0.005")) {
+            read(catalog + "&" + invalid, customer).andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void filtersByMinimumRatingAndVerification() throws Exception {
+        var customer = register("CUSTOMER");
+        var best = register("EXECUTOR").at("/user/id").asText();
+        var rated = register("EXECUTOR").at("/user/id").asText();
+        var newcomer = register("EXECUTOR");
+        var newcomerId = newcomer.at("/user/id").asText();
+        var skillId = body(read("/skills", customer)).get(25).get("id").asInt();
+        for (String id : List.of(best, rated, newcomerId)) {
+            db.update("insert into executor_skills(executor_id, skill_id, sort_position) values (?::uuid, ?, 0)", id, skillId);
+        }
+        db.update("update executor_profiles set rating_avg = 4.8, rating_count = 3 where user_id = ?::uuid", best);
+        db.update("update executor_profiles set rating_avg = 4.5, rating_count = 2, verification_status = 'VERIFIED' "
+                + "where user_id = ?::uuid", rated);
+        db.update("update executor_profiles set verification_status = 'VERIFIED' where user_id = ?::uuid", newcomerId);
+        String catalog = "/executors?skillIds=" + skillId;
+
+        read(catalog, customer).andExpect(jsonPath("$.items[*].userId").value(contains(best, rated, newcomerId)));
+        read(catalog + "&minRating=4.5", customer).andExpect(jsonPath("$.items[*].userId").value(contains(best, rated)));
+        read(catalog + "&minRating=4.6", customer).andExpect(jsonPath("$.items[*].userId").value(contains(best)));
+        read(catalog + "&minRating=5", customer).andExpect(jsonPath("$.totalItems").value(0));
+        read(catalog + "&minRating=0", customer).andExpect(jsonPath("$.items[*].userId").value(contains(best, rated)));
+        read(catalog + "&verifiedOnly=true", customer)
+                .andExpect(jsonPath("$.items[*].userId").value(contains(rated, newcomerId)));
+        read(catalog + "&verifiedOnly=false", customer).andExpect(jsonPath("$.totalItems").value(3));
+        read(catalog + "&minRating=4&verifiedOnly=true&size=1", customer).andExpect(jsonPath("$.totalPages").value(1))
+                .andExpect(jsonPath("$.items[*].userId").value(contains(rated)));
+        for (String invalid : List.of("minRating=-1", "minRating=5.1", "minRating=4.55", "minRating=abc", "verifiedOnly=abc")) {
             read(catalog + "&" + invalid, customer).andExpect(status().isBadRequest());
         }
     }

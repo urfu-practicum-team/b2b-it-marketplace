@@ -254,3 +254,9 @@
 .registration .portfolio-download:hover:not(:disabled), .registration .attachment-remove:hover:not(:disabled) {
   background: transparent; text-decoration: underline; text-underline-offset: 3px;
 }
+.executor-reviews { display: grid; gap: .75rem; }
+.executor-reviews > h2, .executor-reviews > p { margin: 0; }
+.review-item { display: grid; gap: .375rem; padding-top: .75rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.review-item p { margin: 0; white-space: pre-wrap; }
+.review-heading { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-variant-numeric: tabular-nums; }
+.review-heading time { color: var(--muted); }

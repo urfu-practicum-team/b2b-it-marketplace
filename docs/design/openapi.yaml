@@ -196,7 +196,8 @@ paths:
   /users/{userId}/reviews:
     get:
       tags: [Reviews]
-      summary: Отзывы о пользователе
+      summary: Отзывы об исполнителе
+      description: Доступны авторизованным пользователям, новые отзывы идут первыми. Для заказчика и неизвестного ID — `404`.
       parameters:
         - { $ref: '#/components/parameters/UserId' }
         - { $ref: '#/components/parameters/Page' }
@@ -236,7 +237,10 @@ paths:
             type: array
             items: { type: string, pattern: '^[0-9]+:(JUNIOR|MIDDLE|SENIOR)$' }
           example: ['1:SENIOR', '2:MIDDLE']
-        - { name: minRating, in: query, schema: { type: number, minimum: 0, maximum: 5 } }
+        - name: minRating
+          in: query
+          description: Минимальный рейтинг включительно. При заданном пороге у исполнителя должна быть хотя бы одна оценка.
+          schema: { type: number, minimum: 0, maximum: 5, multipleOf: 0.1 }
         - name: minExperienceYears
           in: query
           description: Минимальный общий стаж в годах включительно. При заданном пороге стаж должен быть указан в профиле.
@@ -1009,12 +1013,27 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
   /deals/{dealId}/reviews:
+    get:
+      tags: [Reviews]
+      summary: Отзыв по сделке
+      description: Стороны сделки и администратор. Пустой список, если заказчик ещё не оставил отзыв.
+      parameters:
+        - { $ref: '#/components/parameters/DealId' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Review' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Reviews]
       summary: Оставить отзыв по сделке
       description: |
-        Участник сделки в статусе `COMPLETED`. Отзыв адресуется второй стороне; один отзыв от стороны на сделку.
-        Рейтинг исполнителя пересчитывается автоматически.
+        Заказчик сделки в статусе `COMPLETED` (FR-16), один отзыв на сделку. Повторный отзыв — `409 REVIEW_EXISTS`,
+        незавершённая сделка — `409 INVALID_STATE`. Рейтинг исполнителя пересчитывается в той же транзакции:
+        среднее арифметическое оценок до одного десятичного знака (FR-17).
       parameters:
         - { $ref: '#/components/parameters/DealId' }
       requestBody:
@@ -2102,10 +2121,10 @@ components:
     # ---------------------------------------------------------- reviews
     ReviewInput:
       type: object
-      required: [rating]
+      required: [rating, comment]
       properties:
         rating: { type: integer, minimum: 1, maximum: 5 }
-        comment: { type: string, maxLength: 2000 }
+        comment: { type: string, minLength: 1, maxLength: 2000 }
     Review:
       type: object
       properties:
@@ -2114,7 +2133,7 @@ components:
         author: { $ref: '#/components/schemas/UserBrief' }
         targetId: { type: string, format: uuid }
         rating: { type: integer }
-        comment: { type: string, nullable: true }
+        comment: { type: string }
         createdAt: { type: string, format: date-time }
     ReviewPage:
       allOf:
