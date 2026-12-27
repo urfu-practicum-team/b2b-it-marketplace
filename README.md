@@ -22,7 +22,7 @@ docker compose up -d --build --wait
 
 Compose автоматически подключает `compose.override.yaml`: он берёт тестовые пароли и ключ подписи из `dev/secrets/` и публикует Nginx на `127.0.0.1`. На стенде `compose.stand.yaml` использует файлы из `MARKETPLACE_SECRETS_DIR`.
 
-Docker собирает React и Spring из текущего кода. Nginx отдаёт страницу и проксирует запросы к Spring, а PostgreSQL хранит данные в именованном томе. На <http://localhost:8081/> отображается статус сервера, а форма регистрации доступна на <http://localhost:8081/register>. Ответ API проверки состояния можно посмотреть по адресу <http://localhost:8081/api/v1/health>.
+Docker собирает React и Spring из текущего кода. Nginx отдаёт страницу и проксирует запросы к Spring, а PostgreSQL хранит данные в именованном томе. На <http://localhost:8081/> гостям открывается главная страница, а форма регистрации доступна на <http://localhost:8081/register>. Ответ API проверки состояния можно посмотреть по адресу <http://localhost:8081/api/v1/health>.
 
 Для остановки выполните `docker compose stop`. При следующем запуске пароли и данные базы сохранятся.
 

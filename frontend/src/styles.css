@@ -1,5 +1,9 @@
+@import "@fontsource-variable/onest";
+@import "@fontsource/brygada-1918/500.css";
+
 :root {
-  font-family: system-ui, sans-serif;
+  --font-ui: "Onest Variable", system-ui, sans-serif;
+  font-family: var(--font-ui);
   color: #172b39;
   background: #f1f6f7;
 }
@@ -10,25 +14,12 @@ body {
   margin: 0;
 }
 
-.health-page {
-  max-width: 42rem;
-  margin: 12vh auto 0;
-  padding: 2rem;
+button, input, select, textarea {
+  font-family: inherit;
 }
 
-.health-page h1 {
-  font-size: clamp(2rem, 6vw, 3rem);
-  line-height: 1.1;
-}
-
-.health-page p {
-  border-left: 3px solid #24776c;
-  padding: 0.75rem 1rem;
-  background: #fff;
-}
-
-.health-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
+h1, #safety h2 {
+  font-family: "Brygada 1918", Georgia, serif;
+  font-weight: 500;
+  letter-spacing: -0.025em;
 }

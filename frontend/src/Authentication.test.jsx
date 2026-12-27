@@ -125,7 +125,7 @@ it('возвращает на экран входа при недействит�
   expect(readSession()).toBeNull()
 })
 
-it.each([['/', 'IT Подряд'], ['/register', 'Регистрация'], ['/login', 'Вход']])(
+it.each([['/', 'От задания до безопасной оплаты'], ['/register', 'Регистрация'], ['/login', 'Вход']])(
   'открывает публичную страницу %s при запрете sessionStorage', async (path, heading) => {
     window.history.replaceState(null, '', path)
     vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => { throw new DOMException('Denied', 'SecurityError') })
