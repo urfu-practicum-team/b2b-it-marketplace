@@ -12,6 +12,8 @@ import java.util.UUID;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     List<Payment> findByDealIdOrderByCreatedAtDescIdDesc(UUID dealId);
 
+    List<Payment> findByDealIdInOrderByCreatedAtDescIdDesc(List<UUID> dealIds);
+
     @Query("select p from Payment p where p.dealId = :dealId and p.type = :type and p.status <> 'CANCELED'")
     Optional<Payment> findLive(UUID dealId, String type);
 

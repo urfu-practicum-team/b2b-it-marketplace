@@ -41,7 +41,7 @@ const dateFormat = new Intl.DateTimeFormat('ru-RU')
 const dateTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
 
 export const maxFileSize = 10 * 1024 * 1024
-export const maxResultFiles = 20
+const maxDealFiles = 20
 
 export function formatDate(day) {
   return dateFormat.format(new Date(day + 'T00:00:00'))
@@ -61,4 +61,33 @@ export async function send(token, path, method, body) {
   const response = await fetch('/api/v1' + path, options)
   const data = await response.json().catch(() => ({}))
   return { ok: response.ok, status: response.status, data }
+}
+
+export function validateFiles(files) {
+  if (files.length > maxDealFiles) {
+    return 'Можно прикрепить не больше ' + maxDealFiles + ' файлов.'
+  }
+  if (files.some(file => !file.size || file.size > maxFileSize)) {
+    return 'Каждый файл должен быть непустым и не больше 10 МБ.'
+  }
+}
+
+export async function uploadFiles(token, purpose, files, uploaded) {
+  const fileIds = []
+  for (const file of files) {
+    let id = uploaded.get(file)
+    if (!id) {
+      const body = new FormData()
+      body.append('purpose', purpose)
+      body.append('file', file)
+      const response = await fetch('/api/v1/files', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body })
+      if (!response.ok) {
+        throw new Error(String(response.status))
+      }
+      id = (await response.json()).id
+      uploaded.set(file, id)
+    }
+    fileIds.push(id)
+  }
+  return fileIds
 }

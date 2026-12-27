@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.Generated;
 import ru.urfu.marketplace.market.deals.dto.DealParty;
 import ru.urfu.marketplace.market.deals.dto.DealResponse;
+import ru.urfu.marketplace.market.disputes.dto.DisputeResponse;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
 import ru.urfu.marketplace.market.proposals.entity.Proposal;
 
@@ -76,10 +77,16 @@ public class Deal {
     public boolean isInProgress() { return "IN_PROGRESS".equals(status); }
     public boolean isInReview() { return "IN_REVIEW".equals(status); }
     public boolean isAccepted() { return "ACCEPTED".equals(status); }
+    public boolean isDisputed() { return "DISPUTED".equals(status); }
     public boolean isCompleted() { return "COMPLETED".equals(status); }
     public boolean isFundedAndOpen() { return isInProgress() || isInReview(); }
     public boolean isClosed() { return "COMPLETED".equals(status) || "CANCELLED".equals(status) || "REFUNDED".equals(status); }
     public boolean isCancelAgreed() { return cancelAgreedAt != null; }
+
+    public void dispute() {
+        status = "DISPUTED";
+        withdrawCancel();
+    }
 
     public void submitForReview() {
         status = "IN_REVIEW";
@@ -142,14 +149,14 @@ public class Deal {
         return executorPayout;
     }
 
-    public DealResponse response(String orderTitle, boolean ndaRequired, DealParty customer, DealParty executor) {
+    public DealResponse response(String orderTitle, boolean ndaRequired, DealParty customer, DealParty executor, DisputeResponse dispute) {
         String cancelRequester = null;
         if (cancelRequestedBy != null) {
             cancelRequester = cancelRequestedBy.equals(customerId) ? "CUSTOMER" : "EXECUTOR";
         }
         return new DealResponse(id, orderId, orderTitle, proposalId, customer, executor, amount, currency, commissionRate,
                 commissionAmount(), executorPayout(), status, deadlineAt, ndaRequired, createdAt, fundedAt, acceptedAt,
-                completedAt, cancelledAt, maskedAccount(), cancelRequester, cancelAgreedAt, description, acceptanceCriteria);
+                completedAt, cancelledAt, maskedAccount(), cancelRequester, cancelAgreedAt, description, acceptanceCriteria, dispute);
     }
 
     private String maskedAccount() {

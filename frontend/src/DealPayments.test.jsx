@@ -55,6 +55,128 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+it.each(['CUSTOMER', 'EXECUTOR'])('%s открывает спор с материалами, приёмка и выплата недоступны', async role => {
+  const state = { deal: { ...deal, status: 'IN_REVIEW' }, payments: [payment('DEPOSIT', 'SUCCEEDED')] }
+  const calls = serve(state, {
+    'POST /api/v1/files': () => Response.json({ id: 'proof' }),
+    'POST /api/v1/deals/deal-1/disputes': () => {
+      state.deal.status = 'DISPUTED'
+      state.deal.dispute = { reason: 'Не выполнены условия', files: [{ id: 'proof', originalName: 'proof.pdf' }],
+        openedAt: '2026-12-11T10:00:00Z', slaDueAt: '2026-12-14T10:00:00Z', status: 'OPEN' }
+      return Response.json(state.deal.dispute, { status: 201 })
+    },
+  })
+  open('/deals/deal-1', role)
+  fireEvent.click(await screen.findByRole('button', { name: 'Открыть спор' }))
+  const reason = screen.getByLabelText('Причина спора')
+  const submit = screen.getByRole('button', { name: 'Отправить обращение' })
+  fireEvent.change(reason, { target: { value: '  ' } })
+  fireEvent.click(submit)
+  expect(screen.getByRole('alert').textContent).toBe('Укажите причину спора.')
+  expect(calls.some(call => call.method === 'POST')).toBe(false)
+  fireEvent.change(reason, { target: { value: ' Не выполнены условия ' } })
+  fireEvent.change(screen.getByLabelText(/Материалы спора/), { target: { files: [new File(['test'], 'proof.pdf')] } })
+  fireEvent.click(submit)
+  expect(await screen.findByText('Спор')).toBeTruthy()
+  expect(screen.getByText('Не выполнены условия')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Скачать proof.pdf' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Принять результат|Повторить выплату|Открыть спор/ })).toBeNull()
+  expect(posted(calls, '/api/v1/files')[0].options.body.get('purpose')).toBe('DISPUTE')
+  expect(JSON.parse(posted(calls, '/api/v1/deals/deal-1/disputes')[0].options.body))
+    .toEqual({ reason: 'Не выполнены условия', fileIds: ['proof'] })
+})
+
+it('после приёмки можно открыть спор без вложений до отправки выплаты', async () => {
+  const calls = serve({ deal: { ...deal, status: 'ACCEPTED' }, payments: [payment('DEPOSIT', 'SUCCEEDED')] }, {
+    'POST /api/v1/deals/deal-1/disputes': () => Response.json({
+      code: 'PAYOUT_IN_PROGRESS', message: 'Выплата уже отправлена.'
+    }, { status: 409 }),
+  })
+  open('/deals/deal-1')
+  fireEvent.click(await screen.findByRole('button', { name: 'Открыть спор' }))
+  fireEvent.change(screen.getByLabelText('Причина спора'), { target: { value: 'Ошибка' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить обращение' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Выплата уже отправлена.')
+  expect(screen.getByLabelText('Причина спора').value).toBe('Ошибка')
+  expect(JSON.parse(posted(calls, '/api/v1/deals/deal-1/disputes')[0].options.body).fileIds).toEqual([])
+})
+
+const dispute = { id: 'case', dealId: 'deal-1', reason: 'Несоответствие заданию', status: 'OPEN',
+  openedAt: '2024-12-13T10:00:00Z', slaDueAt: '2024-12-16T10:00:00Z', files: [{ id: 'proof', originalName: 'proof.pdf' }] }
+const resolved = { ...dispute, status: 'RESOLVED', resolution: 'REFUND_TO_CUSTOMER', resolutionComment: 'Нарушены условия',
+  resolvedAt: '2024-12-14T10:00:00Z', executionStatus: 'FAILED', executionError: 'Провайдер отклонил возврат.' }
+
+it('администратор видит просроченные споры и отдельно принятые решения с ошибкой исполнения', async () => {
+  serve({}, {
+    'GET /api/v1/admin/disputes?status=OPEN&page=0&size=20': () => Response.json({ items: [dispute], totalPages: 2 }),
+    'GET /api/v1/admin/disputes?status=OPEN&page=1&size=20': () => Response.json({ items: [], totalPages: 2 }),
+    'GET /api/v1/admin/disputes?status=RESOLVED&page=0&size=20': () => Response.json({ items: [resolved], totalPages: 1 }),
+  })
+  open('/admin/disputes', 'ADMIN')
+  expect(await screen.findByText(/Срок нарушен/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Спор от/ }).getAttribute('href')).toBe('/deals/deal-1')
+  fireEvent.click(screen.getByRole('button', { name: 'Вперёд' }))
+  expect(await screen.findByText('Споров с таким статусом нет.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('combobox', { name: 'Статус спора' }))
+  fireEvent.click(screen.getByRole('option', { name: 'С решением' }))
+  expect(await screen.findByText(/Полный возврат заказчику · Ошибка исполнения/)).toBeTruthy()
+  expect(screen.queryByText(/Срок нарушен/)).toBeNull()
+})
+
+it('администратор проверяет материалы, обосновывает возврат и повторяет только неудачную операцию', async () => {
+  const state = { deal: { ...deal, status: 'DISPUTED', dispute }, payments: [], submissions: [submission] }
+  const calls = serve(state, {
+    'POST /api/v1/admin/disputes/case/resolve': () => {
+      state.deal.dispute = resolved
+      return Response.json(resolved)
+    },
+    'POST /api/v1/admin/disputes/case/retry': () => {
+      state.deal.status = 'CANCELLED'
+      state.deal.dispute = { ...resolved, executionStatus: 'SUCCEEDED', executionError: null }
+      return Response.json(state.deal.dispute)
+    },
+  })
+  open('/deals/deal-1', 'ADMIN')
+  expect(await screen.findByRole('button', { name: 'Скачать proof.pdf' })).toBeTruthy()
+  expect(await screen.findByText('Готово')).toBeTruthy()
+  fireEvent.click(screen.getByRole('combobox', { name: 'Решение по спору' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Полный возврат заказчику' }))
+  const submit = screen.getByRole('button', { name: 'Сохранить и исполнить решение' })
+  fireEvent.click(submit)
+  expect(screen.getByRole('alert').textContent).toBe('Обоснуйте решение.')
+  fireEvent.change(screen.getByLabelText('Обоснование решения'), { target: { value: ' Нарушены условия ' } })
+  fireEvent.click(submit)
+  expect(await screen.findByText(/Провайдер отклонил возврат/)).toBeTruthy()
+  expect(screen.getByText('Нарушены условия')).toBeTruthy()
+  expect(screen.queryByRole('combobox', { name: 'Решение по спору' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить исполнение' }))
+  expect(await screen.findByText('Решение исполнено')).toBeTruthy()
+  expect(screen.getByText('Отменена')).toBeTruthy()
+  const decisions = posted(calls, '/api/v1/admin/disputes/case/resolve')
+  expect(decisions).toHaveLength(1)
+  expect(JSON.parse(decisions[0].options.body)).toEqual({ resolution: 'REFUND_TO_CUSTOMER', comment: 'Нарушены условия' })
+  expect(posted(calls, '/api/v1/admin/disputes/case/retry')[0].options.body).toBeUndefined()
+})
+
+it.each(['CUSTOMER', 'EXECUTOR'])('%s видит решение и ошибку без возможности повторить возврат', async role => {
+  serve({ deal: { ...deal, status: 'DISPUTED', dispute: resolved }, payments: [] })
+  open('/deals/deal-1', role)
+  expect(await screen.findByText('Полный возврат заказчику')).toBeTruthy()
+  expect(screen.getByText('Нарушены условия')).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toMatch(/Провайдер отклонил возврат/)
+  expect(screen.queryByRole('button', { name: /Повторить|Сохранить кошелёк|Открыть спор/ })).toBeNull()
+  expect(screen.queryByText('Решение исполнено')).toBeNull()
+})
+
+it('исполнитель видит решение о выплате и может добавить недостающий кошелёк', async () => {
+  const awaiting = { ...resolved, resolution: 'RELEASE_TO_EXECUTOR', executionStatus: 'AWAITING_ACCOUNT', executionError: null }
+  serve({ deal: { ...deal, status: 'DISPUTED', dispute: awaiting }, payments: [] })
+  open('/deals/deal-1', 'EXECUTOR')
+  expect(await screen.findByText('Полная выплата исполнителю')).toBeTruthy()
+  expect(screen.getByText('Ожидаем кошелёк исполнителя')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Сохранить кошелёк' })).toBeTruthy()
+})
+
 it('заказчик резервирует оплату и уходит на страницу платёжной системы', async () => {
   const state = { deal, payments: [] }
   const calls = serve(state, {

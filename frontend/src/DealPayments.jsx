@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import ConfirmDialog from './ConfirmDialog.jsx'
+import DealDispute from './DealDispute.jsx'
 import { failureText, formatDateTime, money, paymentStatuses, paymentTypes, send } from './deals.js'
 import useOrderResource from './useOrderResource.js'
 
@@ -63,7 +64,9 @@ export default function DealPayments({ deal, token, role, attempt, onChanged }) 
   const party = role === 'CUSTOMER' || role === 'EXECUTOR'
   const funded = deal.status === 'IN_PROGRESS' || deal.status === 'IN_REVIEW'
   const payoutLive = payout && payout.status !== 'CANCELED'
-  const note = summary(deal, deposit)
+  const canDispute = !deal.cancelAgreedAt
+    && (funded || (deal.status === 'ACCEPTED' && payments?.data && !payoutLive))
+  const note = !deal.dispute && summary(deal, deposit)
 
   async function act(suffix, method, body, onDone = onChanged) {
     if (busy) {
@@ -137,6 +140,9 @@ export default function DealPayments({ deal, token, role, attempt, onChanged }) 
 
     {deal.status === 'ACCEPTED' && !deal.payoutAccount && role === 'CUSTOMER'
       && <p className="deal-hint">Исполнитель ещё не указал кошелёк для выплаты. Выплата начнётся автоматически, когда он это сделает.</p>}
+    {deal.status === 'ACCEPTED' && payout?.status === 'PENDING'
+      && <p className="deal-hint">Выплата уже отправлена. Пока платёжная система её обрабатывает, открыть спор нельзя.</p>}
+
     {funded && deal.cancelAgreedAt
       && <p className="deal-hint">Стороны согласовали отмену. Заказчику возвращается вся сумма — {money.format(deal.amount)}.</p>}
     {funded && deal.cancelRequestedBy && !deal.cancelAgreedAt && <p className="deal-hint">
@@ -145,6 +151,7 @@ export default function DealPayments({ deal, token, role, attempt, onChanged }) 
     </p>}
 
     {role === 'EXECUTOR' && !closed.includes(deal.status) && !payoutLive
+      && deal.dispute?.resolution !== 'REFUND_TO_CUSTOMER'
       && <form className="order-fields" onSubmit={saveWallet} noValidate>
         <div className="registration-field">
           <label htmlFor="payout-account">Кошелёк ЮMoney для выплаты</label>
@@ -161,7 +168,7 @@ export default function DealPayments({ deal, token, role, attempt, onChanged }) 
     <div className="deal-actions">
       {role === 'CUSTOMER' && deal.status === 'PENDING_FUNDING' && <button type="button" onClick={reserve} disabled={busy}>
         {deposit?.status === 'PENDING' ? 'Перейти к оплате' : 'Зарезервировать оплату'}</button>}
-      {list.some(item => item.status === 'PENDING') && <button type="button" className="order-keep" disabled={busy}
+      {party && list.some(item => item.status === 'PENDING') && <button type="button" className="order-keep" disabled={busy}
         onClick={() => act('/payments/sync', 'POST')}>Проверить статус оплаты</button>}
       {party && deal.status === 'ACCEPTED' && deal.payoutAccount && !payoutLive && <button type="button" disabled={busy}
         onClick={() => act('/payout', 'POST')}>Повторить выплату</button>}
@@ -176,6 +183,8 @@ export default function DealPayments({ deal, token, role, attempt, onChanged }) 
       {role === 'CUSTOMER' && deal.status === 'PENDING_FUNDING' && <button type="button" className="order-keep" disabled={busy}
         onClick={() => setConfirm('unpaid')}>Отменить сделку</button>}
     </div>
+    {(deal.dispute || (party && canDispute))
+      && <DealDispute dispute={deal.dispute} admin={role === 'ADMIN'} path={path} token={token} onChanged={onChanged} />}
     {dialog && <ConfirmDialog id="deal-cancel" heading={dialog.heading} keepLabel={dialog.keep} confirmLabel={dialog.confirm}
       busy={busy} error={error} onDismiss={() => {
         setConfirm(null)

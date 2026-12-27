@@ -23,8 +23,8 @@ info:
     IN_PROGRESS     --(исполнитель сдал результат)--------------> IN_REVIEW
     IN_REVIEW       --(заказчик принял)-------------------------> ACCEPTED --(выплата прошла)--> COMPLETED
     IN_REVIEW       --(заказчик запросил доработку)-------------> IN_PROGRESS
-    IN_PROGRESS|IN_REVIEW --(любая сторона открыла спор)--------> DISPUTED
-    DISPUTED        --(решение админа)--> COMPLETED (выплата исполнителю) | REFUNDED (возврат заказчику)
+    IN_PROGRESS|IN_REVIEW|ACCEPTED --(любая сторона открыла спор)--> DISPUTED
+    DISPUTED --(решение и подтверждение операции)--> COMPLETED (выплата исполнителю) | CANCELLED (возврат заказчику)
     PENDING_FUNDING --(отмена любой стороной)-------------------> CANCELLED
     ```
 
@@ -991,8 +991,8 @@ paths:
       tags: [Disputes]
       summary: Открыть спор по сделке
       description: |
-        Любая сторона, статусы `IN_PROGRESS` или `IN_REVIEW`. Сделка → `DISPUTED`, платежи замораживаются.
-        Срок решения — не более 3 рабочих дней (`slaDueAt`). Обсуждение и доказательства — в чате заказа (`chatThreadId` в карточке спора), администратор видит этот диалог.
+        Любая сторона после резервирования до отправки выплаты или после подтверждённого отказа в выплате. Статус DISPUTED блокирует обычную приёмку и выплату.
+        Срок решения — 72 часа с открытия (`slaDueAt`). Файлы загружаются с purpose=DISPUTE.
       parameters:
         - { $ref: '#/components/parameters/DealId' }
       requestBody:
@@ -1003,7 +1003,8 @@ paths:
               type: object
               required: [reason]
               properties:
-                reason: { type: string, minLength: 10 }
+                reason: { type: string, minLength: 1, maxLength: 5000 }
+                fileIds: { type: array, maxItems: 20, uniqueItems: true, items: { type: string, format: uuid } }
       responses:
         '201':
           description: Спор открыт
@@ -1365,8 +1366,7 @@ paths:
       tags: [Admin]
       summary: Очередь споров
       parameters:
-        - { name: status, in: query, schema: { $ref: '#/components/schemas/DisputeStatus' } }
-        - { name: overdue, in: query, description: Только просроченные по SLA, schema: { type: boolean } }
+        - { name: status, in: query, schema: { type: string, enum: [OPEN, RESOLVED], default: OPEN } }
         - { $ref: '#/components/parameters/Page' }
         - { $ref: '#/components/parameters/Size' }
       responses:
@@ -1397,9 +1397,8 @@ paths:
       summary: Вынести решение по спору
       description: |
         * `RELEASE_TO_EXECUTOR` — выплата исполнителю, сделка → `COMPLETED`.
-        * `REFUND_TO_CUSTOMER` — возврат заказчику, сделка → `REFUNDED`.
-        * `SPLIT` — обязательны `executorAmount` и `customerAmount`; их сумма должна равняться `amount` сделки,
-          комиссия считается только с части исполнителя; сделка → `COMPLETED`.
+        * `REFUND_TO_CUSTOMER` — возврат заказчику, сделка → `CANCELLED`.
+        Итоговый статус сделки устанавливается после подтверждения операции провайдером.
       parameters:
         - { $ref: '#/components/parameters/DisputeId' }
       requestBody:
@@ -1415,6 +1414,21 @@ paths:
               schema: { $ref: '#/components/schemas/Dispute' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/disputes/{disputeId}/retry:
+    post:
+      tags: [Admin]
+      summary: Повторить исполнение сохранённого решения по спору
+      parameters:
+        - { $ref: '#/components/parameters/DisputeId' }
+      responses:
+        '200':
+          description: Текущее состояние исполнения
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /admin/users:
     get:
@@ -1636,7 +1650,7 @@ components:
     VerificationRequestStatus: { type: string, enum: [PENDING, APPROVED, REJECTED] }
     FilePurpose:
       type: string
-      enum: [AVATAR, PASSPORT, INN_DOC, PORTFOLIO, DELIVERABLE, CHAT_ATTACHMENT]
+      enum: [AVATAR, PASSPORT, INN_DOC, PORTFOLIO, DELIVERABLE, CHAT_ATTACHMENT, DISPUTE]
     OrderStatus: { type: string, enum: [PUBLISHED, IN_PROGRESS, COMPLETED, CANCELLED, BLOCKED] }
     ProposalStatus: { type: string, enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN] }
     DealStatus:
@@ -1646,7 +1660,7 @@ components:
     PaymentStatus: { type: string, enum: [PENDING, AUTHORIZED, SUCCEEDED, FAILED, CANCELED] }
     PaymentProvider: { type: string, enum: [YOOKASSA, TINKOFF] }
     DisputeStatus: { type: string, enum: [OPEN, IN_REVIEW, RESOLVED] }
-    DisputeResolution: { type: string, enum: [RELEASE_TO_EXECUTOR, REFUND_TO_CUSTOMER, SPLIT] }
+    DisputeResolution: { type: string, enum: [RELEASE_TO_EXECUTOR, REFUND_TO_CUSTOMER] }
     SubmissionStatus: { type: string, enum: [SUBMITTED, ACCEPTED, REVISION_REQUESTED] }
 
     # ------------------------------------------------------------- auth
@@ -2005,7 +2019,7 @@ components:
         fundedAt: { type: string, format: date-time, nullable: true }
         acceptedAt: { type: string, format: date-time, nullable: true }
         completedAt: { type: string, format: date-time, nullable: true }
-        activeDisputeId: { type: string, format: uuid, nullable: true }
+        dispute: { allOf: [ { $ref: '#/components/schemas/Dispute' } ], nullable: true }
         createdAt: { type: string, format: date-time }
     DealPage:
       allOf:
@@ -2092,16 +2106,17 @@ components:
       properties:
         id: { type: string, format: uuid }
         dealId: { type: string, format: uuid }
-        openedBy: { $ref: '#/components/schemas/UserBrief' }
+        openedBy: { type: string, format: uuid }
         reason: { type: string }
-        chatThreadId: { type: string, format: uuid, description: 'Диалог заказа, где идёт обсуждение спора' }
+        files: { type: array, items: { $ref: '#/components/schemas/FileMeta' } }
         status: { $ref: '#/components/schemas/DisputeStatus' }
         resolution: { allOf: [ { $ref: '#/components/schemas/DisputeResolution' } ], nullable: true }
-        executorAmount: { type: number, nullable: true }
-        customerAmount: { type: number, nullable: true }
+        resolvedBy: { type: string, format: uuid, nullable: true }
         resolutionComment: { type: string, nullable: true }
+        executionStatus: { type: string, enum: [AWAITING_ACCOUNT, PENDING, SUCCEEDED, FAILED, null], nullable: true }
+        executionError: { type: string, nullable: true }
         openedAt: { type: string, format: date-time }
-        slaDueAt: { type: string, format: date-time, description: Крайний срок решения (3 рабочих дня) }
+        slaDueAt: { type: string, format: date-time, description: Крайний срок решения (72 часа) }
         resolvedAt: { type: string, format: date-time, nullable: true }
     DisputePage:
       allOf:
@@ -2114,9 +2129,7 @@ components:
       required: [resolution, comment]
       properties:
         resolution: { $ref: '#/components/schemas/DisputeResolution' }
-        executorAmount: { type: number, minimum: 0, description: 'Обязательно при SPLIT' }
-        customerAmount: { type: number, minimum: 0, description: 'Обязательно при SPLIT' }
-        comment: { type: string, minLength: 5 }
+        comment: { type: string, minLength: 1, maxLength: 5000 }
 
     # ---------------------------------------------------------- reviews
     ReviewInput:
@@ -2219,4 +2232,4 @@ components:
           properties:
             openedCount: { type: integer }
             avgResolutionHours: { type: number }
-            resolvedWithinSlaPercent: { type: number, description: 'Доля споров, решённых за ≤ 3 рабочих дня' }
+            resolvedWithinSlaPercent: { type: number, description: 'Доля споров, решённых за ≤ 72 часа' }

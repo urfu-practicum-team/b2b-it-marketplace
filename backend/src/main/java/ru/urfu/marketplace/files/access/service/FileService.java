@@ -60,6 +60,7 @@ public class FileService {
         UUID id = UUID.randomUUID();
         String key = switch (purpose) {
             case "PORTFOLIO" -> "works/" + id;
+            case "DISPUTE" -> "disputes/" + id;
             case "DELIVERABLE" -> "deliverables/" + id;
             case "PASSPORT", "INN_DOC" -> {
                 validateDocument(upload, name.toLowerCase(Locale.ROOT), type);
@@ -132,7 +133,7 @@ public class FileService {
         var file = files.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var meta = file.metadata();
         var context = new FileAccessContext(id, file.ownerId(), meta.purpose(), file.portfolioItemId(),
-                file.submissionId(), admin);
+                file.submissionId(), file.disputeId(), admin);
         if (accessPolicies.stream().noneMatch(policy -> policy.canRead(requester, context))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
@@ -159,6 +160,28 @@ public class FileService {
 
     /** Прикрепляет загруженные исполнителем файлы результата к сдаче. Вызывать внутри транзакции. */
     public List<FileMeta> attachDeliverables(UUID owner, UUID submissionId, List<UUID> ids) {
+        var byId = lockOwnedFiles(owner, ids, "DELIVERABLE");
+        for (var file : byId.values()) {
+            if (file.submissionId() != null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Файл уже прикреплён к другой сдаче.");
+            }
+            file.attachToSubmission(submissionId);
+        }
+        return ids.stream().map(id -> byId.get(id).metadata()).toList();
+    }
+
+    public List<FileMeta> attachEvidence(UUID owner, UUID disputeId, List<UUID> ids) {
+        var byId = lockOwnedFiles(owner, ids, "DISPUTE");
+        for (var file : byId.values()) {
+            if (file.disputeId() != null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Файл уже прикреплён к спору.");
+            }
+            file.attachToDispute(disputeId);
+        }
+        return ids.stream().map(id -> byId.get(id).metadata()).toList();
+    }
+
+    private Map<UUID, StoredFile> lockOwnedFiles(UUID owner, List<UUID> ids, String purpose) {
         var requested = new HashSet<>(ids);
         if (requested.size() != ids.size()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Файлы не должны повторяться.");
@@ -168,15 +191,16 @@ public class FileService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Файл не найден.");
         }
         for (var file : byId.values()) {
-            if (!file.isDeliverable() || !owner.equals(file.ownerId())) {
+            if (!purpose.equals(file.metadata().purpose()) || !owner.equals(file.ownerId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             }
-            if (file.submissionId() != null) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Файл уже прикреплён к другой сдаче.");
-            }
         }
-        byId.values().forEach(file -> file.attachToSubmission(submissionId));
-        return ids.stream().map(id -> byId.get(id).metadata()).toList();
+        return byId;
+    }
+
+    public Map<UUID, List<FileMeta>> evidence(Collection<UUID> disputes) {
+        return files.findByDisputeIdInOrderByCreatedAtAscIdAsc(disputes).stream()
+                .collect(Collectors.groupingBy(StoredFile::disputeId, Collectors.mapping(StoredFile::metadata, Collectors.toList())));
     }
 
     public Map<UUID, List<FileMeta>> deliverables(Collection<UUID> submissions) {

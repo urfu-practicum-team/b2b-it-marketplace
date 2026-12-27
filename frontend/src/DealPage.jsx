@@ -67,7 +67,8 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
   }
 
   return <main className="orders-main deal-page">
-    <a className="profile-link" href="/deals">К списку сделок</a>
+    {role === 'ADMIN' ? <a className="profile-link" href="/admin/disputes">К списку споров</a>
+      : <a className="profile-link" href="/deals">К списку сделок</a>}
     {notice && <p role="alert">{notice}</p>}
     {refreshError ? <p role="alert">Не удалось обновить сеанс. <button onClick={retryRefresh}>Повторить</button></p>
       : deal?.error === '404' || deal?.error === '403' ? <p role="alert">Сделка не найдена или недоступна.</p>
@@ -76,7 +77,7 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
       : <>
         <article className="registration-panel own-order">
           <div className="order-heading"><h1>{data.orderTitle}</h1><span>{dealStatuses[data.status]}</span></div>
-          {dealHints[data.status] && <p className="deal-hint">{dealHints[data.status]}</p>}
+          {!data.dispute && dealHints[data.status] && <p className="deal-hint">{dealHints[data.status]}</p>}
           <dl className="deal-terms">
             <div><dt>Заказчик</dt><dd>{data.customer.name ?? '—'}</dd></div>
             <div><dt>Исполнитель</dt><dd><a className="profile-link" href={'/executors/' + data.executor.id}>{data.executor.name ?? '—'}</a></dd></div>
@@ -98,7 +99,7 @@ export default function DealPage({ dealId, token, role, notice, refreshError, re
           </div>}
         </article>
         <DealPayments deal={data} token={token} role={role} attempt={attempt} onChanged={refresh} />
-        {data.status === 'COMPLETED' && <DealReview dealId={dealId} token={token} role={role} />}
+        {role !== 'ADMIN' && data.status === 'COMPLETED' && <DealReview dealId={dealId} token={token} role={role} />}
         <section className="registration-panel proposal-panel deal-agreement" aria-labelledby="agreement-heading">
           <h2 id="agreement-heading">Условия сделки</h2>
           <p className="deal-hint">Зафиксированы при выборе исполнителя. По ним сдаётся и принимается результат.</p>

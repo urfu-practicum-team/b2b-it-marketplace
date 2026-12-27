@@ -12,6 +12,8 @@ import ru.urfu.marketplace.market.deals.dto.DepositResponse;
 import ru.urfu.marketplace.market.deals.entity.Deal;
 import ru.urfu.marketplace.market.deals.repository.DealRepository;
 import ru.urfu.marketplace.market.deals.repository.DealSubmissionRepository;
+import ru.urfu.marketplace.market.disputes.entity.Dispute;
+import ru.urfu.marketplace.market.disputes.repository.DisputeRepository;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
 import ru.urfu.marketplace.market.orders.repository.OrderRepository;
 import ru.urfu.marketplace.payments.ledger.dto.PaymentSettled;
@@ -36,9 +38,11 @@ public class DealPayments {
     private final DealSubmissionRepository submissions;
     private final DealService dealService;
     private final PaymentService payments;
+    private final DisputeRepository disputes;
 
     public DealPayments(DealRepository deals, OrderRepository orders, DealSubmissionRepository submissions,
-                        DealService dealService, PaymentService payments) {
+                        DealService dealService, PaymentService payments, DisputeRepository disputes) {
+        this.disputes = disputes;
         this.deals = deals;
         this.orders = orders;
         this.submissions = submissions;
@@ -100,7 +104,14 @@ public class DealPayments {
             throw new DealRejected(HttpStatus.CONFLICT, "INVALID_STATE", "Выплата уже выполняется или сделка закрыта.");
         }
         deal.changePayoutAccount(account);
-        startPayout(deal);
+        if (deal.isDisputed()) {
+            var dispute = disputes.findByDealId(dealId).orElseThrow();
+            if (dispute.isPayout()) {
+                executeResolution(deal, dispute);
+            }
+        } else {
+            startPayout(deal);
+        }
         return dealService.view(deal);
     }
 
@@ -150,13 +161,34 @@ public class DealPayments {
         return dealService.view(deal);
     }
 
+    /** Вызывается с блокировкой сделки в транзакции принятия решения или повтора. */
+    public void executeResolution(Deal deal, Dispute dispute) {
+        if (!deal.isDisputed() || !deal.getId().equals(dispute.getDealId()) || dispute.isOpen()) {
+            throw new IllegalStateException("Нет решения по спору для этой сделки.");
+        }
+        if (dispute.isPayout()) {
+            if (deal.getPayoutAccount() != null) {
+                sendPayout(deal);
+            }
+        } else {
+            startRefund(deal);
+        }
+    }
+
     @EventListener
     @Transactional
     public void settled(PaymentSettled event) {
+        var deal = lock(event.dealId());
         if (!event.succeeded()) {
             return;
         }
-        var deal = lock(event.dealId());
+        if (deal.isDisputed()) {
+            var dispute = disputes.findByDealId(event.dealId()).orElseThrow();
+            String allowed = dispute.isPayout() ? PAYOUT : REFUND;
+            if (dispute.isOpen() || !allowed.equals(event.type())) {
+                return;
+            }
+        }
         switch (event.type()) {
             case DEPOSIT -> {
                 if (deal.isPendingFunding()) {
@@ -164,13 +196,13 @@ public class DealPayments {
                 }
             }
             case PAYOUT -> {
-                if (deal.isAccepted()) {
+                if (deal.isAccepted() || deal.isDisputed()) {
                     deal.complete();
                     order(deal).complete();
                 }
             }
             case REFUND -> {
-                if (deal.isCancelAgreed() && !deal.isClosed()) {
+                if (deal.isDisputed() || deal.isCancelAgreed() && !deal.isClosed()) {
                     deal.cancel();
                     order(deal).cancel();
                 }
@@ -202,6 +234,10 @@ public class DealPayments {
         if (!deal.isAccepted() || deal.getPayoutAccount() == null) {
             return;
         }
+        sendPayout(deal);
+    }
+
+    private void sendPayout(Deal deal) {
         try {
             payments.payout(deal.getId(), deal.executorPayout(), deal.getPayoutAccount(), description(deal));
         } catch (PaymentProviderFailure error) {

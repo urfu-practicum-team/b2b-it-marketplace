@@ -1,7 +1,7 @@
 -- =====================================================================
 -- V3 — ЭСКРОУ (веха «Эскроу-платежи», 13.12.2026)
 -- Платежи ЮKassa/Тинькофф (песочница), журнал webhook-ов, споры.
--- Обсуждение спора ведётся в обычном чате заказа (chat_threads).
+-- Материалы спора привязаны к обращению через files.dispute_id.
 -- =====================================================================
 
 CREATE TABLE payments (
@@ -41,27 +41,28 @@ CREATE TABLE payment_webhook_events (          -- журнал входящих 
 );
 
 CREATE TABLE disputes (
-    id                 UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
-    deal_id            UUID          NOT NULL REFERENCES deals (id),
-    opened_by          UUID          NOT NULL REFERENCES users (id),
-    reason             TEXT          NOT NULL,
-    status             VARCHAR(16)   NOT NULL DEFAULT 'OPEN'
-                       CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED')),
-    resolution         VARCHAR(24)
-                       CHECK (resolution IN ('RELEASE_TO_EXECUTOR', 'REFUND_TO_CUSTOMER', 'SPLIT')),
-    executor_amount    NUMERIC(14,2) CHECK (executor_amount IS NULL OR executor_amount >= 0),
-    customer_amount    NUMERIC(14,2) CHECK (customer_amount IS NULL OR customer_amount >= 0),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    deal_id UUID NOT NULL UNIQUE REFERENCES deals (id),
+    opened_by UUID NOT NULL REFERENCES users (id),
+    reason TEXT NOT NULL CHECK (btrim(reason) <> ''),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('OPEN', 'RESOLVED')),
+    opened_at TIMESTAMPTZ NOT NULL,
+    sla_due_at TIMESTAMPTZ NOT NULL,
+    resolution VARCHAR(24) CHECK (resolution IN ('RELEASE_TO_EXECUTOR', 'REFUND_TO_CUSTOMER')),
     resolution_comment TEXT,
-    resolved_by        UUID          REFERENCES users (id),
-    opened_at          TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    sla_due_at         TIMESTAMPTZ   NOT NULL,   -- opened_at + 3 рабочих дня (критерий приёмки №2)
-    resolved_at        TIMESTAMPTZ,
-    CHECK (status <> 'RESOLVED'
-           OR (resolution IS NOT NULL AND resolved_by IS NOT NULL AND resolved_at IS NOT NULL))
+    resolved_by UUID REFERENCES users (id),
+    resolved_at TIMESTAMPTZ,
+    CHECK (status <> 'RESOLVED' OR (resolution IS NOT NULL AND resolved_by IS NOT NULL
+           AND resolved_at IS NOT NULL AND resolution_comment IS NOT NULL AND btrim(resolution_comment) <> ''))
 );
-CREATE UNIQUE INDEX ux_disputes_one_active ON disputes (deal_id) WHERE status <> 'RESOLVED';
 CREATE INDEX ix_disputes_queue ON disputes (status, sla_due_at);
+
+ALTER TABLE files DROP CONSTRAINT files_purpose_check;
+ALTER TABLE files ADD CHECK (purpose IN ('AVATAR', 'PASSPORT', 'INN_DOC', 'PORTFOLIO',
+                                       'DELIVERABLE', 'CHAT_ATTACHMENT', 'DISPUTE'));
+ALTER TABLE files ADD COLUMN dispute_id UUID REFERENCES disputes (id);
+CREATE INDEX ix_files_dispute ON files (dispute_id) WHERE dispute_id IS NOT NULL;
 
 COMMENT ON TABLE payments               IS 'Платежи эскроу: депозит, выплата, возврат';
 COMMENT ON TABLE payment_webhook_events IS 'Журнал webhook-событий ЮKassa/Тинькофф';
-COMMENT ON TABLE disputes               IS 'Споры по сделкам (SLA ≤ 3 рабочих дня)';
+COMMENT ON TABLE disputes               IS 'Споры по сделкам (SLA ≤ 72 часа)';
