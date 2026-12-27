@@ -1,5 +1,9 @@
+@import "@fontsource-variable/onest";
+@import "@fontsource/brygada-1918/500.css";
+
 :root {
-  font-family: system-ui, sans-serif;
+  --font-ui: "Onest Variable", system-ui, sans-serif;
+  font-family: var(--font-ui);
   color: #172b39;
   background: #f1f6f7;
 }
@@ -8,4 +12,14 @@ a { text-decoration: none; }
 
 body {
   margin: 0;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+h1, #safety h2 {
+  font-family: "Brygada 1918", Georgia, serif;
+  font-weight: 500;
+  letter-spacing: -0.025em;
 }

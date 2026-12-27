@@ -65,7 +65,7 @@
 .registration .order-edit, .registration .order-withdraw, .registration .order-keep, .registration .order-confirm {
   display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem;
   margin: 0; padding: .5rem .875rem; border: 1px solid transparent; border-radius: .375rem;
-  font: 600 1rem/1.3 "Segoe UI", system-ui, sans-serif;
+  font: 600 1rem/1.3 var(--font-ui);
 }
 .registration .order-edit, .registration .order-keep { border-color: var(--accent); background: var(--surface); color: var(--accent); }
 .registration .order-proposals-link { color: var(--surface); background: var(--accent); }

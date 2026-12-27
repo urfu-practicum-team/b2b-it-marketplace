@@ -146,7 +146,7 @@
   border-radius: 2rem;
   background: var(--tag-bg);
   color: var(--tag-ink);
-  font: 600 .9375rem/1.4 "Segoe UI", system-ui, sans-serif;
+  font: 600 .9375rem/1.4 var(--font-ui);
 }
 .skill-junior { --tag-bg: var(--paper); --tag-line: var(--line); --tag-ink: var(--muted); }
 .skill-middle { --tag-bg: #f6edf2; --tag-line: #cfafc0; --tag-ink: var(--accent); }

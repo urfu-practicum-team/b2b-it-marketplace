@@ -7,7 +7,7 @@
   nav a:last-child { padding: 8px 14px; border: 1px solid; border-radius: 7px }
   header, main { width: min(1152px, calc(100% - 80px)); margin: auto }
   .intro, .terms { display: grid; grid-template-columns: 1fr 1.05fr; gap: 6%; align-items: center; padding-block: clamp(48px,6vw,92px) }
-  h1 { overflow-wrap: anywhere; font-size: clamp(2.5rem,5vw,4.6rem); line-height: 1.04; letter-spacing: -.05em }
+  h1 { overflow-wrap: anywhere; font-size: clamp(2.5rem,5vw,4.6rem); line-height: 1.08 }
   h1 span { color: var(--accent); display: block }
   .lead { max-width: 42ch; margin: 24px 0; color: var(--muted); font-size: 1.2rem }
   article { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(22px,2.4vw,36px) }
