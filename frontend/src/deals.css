@@ -1,5 +1,6 @@
 .deal-terms { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0; }
 .deal-terms dt { color: var(--muted); font-size: .875rem; }
+.dispute-initiator { color: var(--accent); }
 .deal-terms dd { margin: 0; font-variant-numeric: tabular-nums; }
 .deal-hint { margin: 0; color: var(--muted); }
 .submission-item { display: grid; gap: .5rem; padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

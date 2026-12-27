@@ -184,7 +184,7 @@ export default function DealPayments({ deal, token, role, attempt, onChanged }) 
         onClick={() => setConfirm('unpaid')}>Отменить сделку</button>}
     </div>
     {(deal.dispute || (party && canDispute))
-      && <DealDispute dispute={deal.dispute} admin={role === 'ADMIN'} path={path} token={token} onChanged={onChanged} />}
+      && <DealDispute deal={deal} admin={role === 'ADMIN'} path={path} token={token} onChanged={onChanged} />}
     {dialog && <ConfirmDialog id="deal-cancel" heading={dialog.heading} keepLabel={dialog.keep} confirmLabel={dialog.confirm}
       busy={busy} error={error} onDismiss={() => {
         setConfirm(null)

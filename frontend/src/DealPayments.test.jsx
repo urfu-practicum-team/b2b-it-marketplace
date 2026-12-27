@@ -61,7 +61,7 @@ it.each(['CUSTOMER', 'EXECUTOR'])('%s открывает спор с матер�
     'POST /api/v1/files': () => Response.json({ id: 'proof' }),
     'POST /api/v1/deals/deal-1/disputes': () => {
       state.deal.status = 'DISPUTED'
-      state.deal.dispute = { reason: 'Не выполнены условия', files: [{ id: 'proof', originalName: 'proof.pdf' }],
+      state.deal.dispute = { openedBy: deal[role.toLowerCase()].id, reason: 'Не выполнены условия', files: [{ id: 'proof', originalName: 'proof.pdf' }],
         openedAt: '2026-12-11T10:00:00Z', slaDueAt: '2026-12-14T10:00:00Z', status: 'OPEN' }
       return Response.json(state.deal.dispute, { status: 201 })
     },
@@ -79,6 +79,11 @@ it.each(['CUSTOMER', 'EXECUTOR'])('%s открывает спор с матер�
   fireEvent.click(submit)
   expect(await screen.findByText('Спор')).toBeTruthy()
   expect(screen.getByText('Не выполнены условия')).toBeTruthy()
+  const initiator = screen.getByText(/Инициатор спора/)
+  expect(initiator.closest('dt').textContent).toContain(role === 'CUSTOMER' ? 'Заказчик' : 'Исполнитель')
+  const parties = initiator.closest('dl')
+  expect(within(parties).getByText('Ирина')).toBeTruthy()
+  expect(within(parties).getByText('Анна')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Скачать proof.pdf' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Принять результат|Повторить выплату|Открыть спор/ })).toBeNull()
   expect(posted(calls, '/api/v1/files')[0].options.body.get('purpose')).toBe('DISPUTE')

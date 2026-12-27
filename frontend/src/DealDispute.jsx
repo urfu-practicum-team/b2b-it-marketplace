@@ -4,7 +4,8 @@ import DisputeDecision, { DisputeDeadline } from './DisputeDecision.jsx'
 import { formatDateTime, send, uploadFiles, validateFiles } from './deals.js'
 import { Download } from './Portfolio.jsx'
 
-export default function DealDispute({ dispute, admin, path, token, onChanged }) {
+export default function DealDispute({ deal, admin, path, token, onChanged }) {
+  const { dispute, customer, executor } = deal
   const [expanded, setExpanded] = useState(false)
   const [files, setFiles] = useState([])
   const uploaded = useRef(new Map())
@@ -14,6 +15,13 @@ export default function DealDispute({ dispute, admin, path, token, onChanged }) 
   if (dispute) {
     return <article className="submission-item">
       <h3>Спор от {formatDateTime(dispute.openedAt)}</h3>
+      <dl className="deal-terms">
+        {[['Заказчик', customer], ['Исполнитель', executor]].map(([label, party]) =>
+          <div key={label}>
+            <dt>{label}{dispute.openedBy === party.id && <strong className="dispute-initiator"> · Инициатор спора</strong>}</dt>
+            <dd>{party.name ?? '—'}</dd>
+          </div>)}
+      </dl>
       <DisputeDeadline dispute={dispute} />
       <p className="dispute-text">{dispute.reason}</p>
       {dispute.files.map(file => <Download key={file.id} file={file} token={token} />)}
