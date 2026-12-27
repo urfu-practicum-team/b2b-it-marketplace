@@ -16,6 +16,9 @@ import ru.urfu.marketplace.market.deals.entity.Deal;
 import ru.urfu.marketplace.market.deals.entity.DealSubmission;
 import ru.urfu.marketplace.market.deals.repository.DealRepository;
 import ru.urfu.marketplace.market.deals.repository.DealSubmissionRepository;
+import ru.urfu.marketplace.market.disputes.entity.Dispute;
+import ru.urfu.marketplace.payments.ledger.service.PaymentService;
+import ru.urfu.marketplace.market.disputes.repository.DisputeRepository;
 import ru.urfu.marketplace.market.orders.entity.MarketOrder;
 import ru.urfu.marketplace.market.orders.repository.OrderRepository;
 import ru.urfu.marketplace.market.proposals.entity.Proposal;
@@ -45,9 +48,14 @@ public class DealService {
     private final CommissionService commission;
     private final DealSubmissionRepository submissions;
     private final FileService fileService;
+    private final DisputeRepository disputes;
+    private final PaymentService payments;
 
     public DealService(DealRepository deals, OrderRepository orders, ProfileService profiles, CommissionService commission,
-                       DealSubmissionRepository submissions, FileService fileService) {
+                       DealSubmissionRepository submissions, FileService fileService, DisputeRepository disputes,
+                       PaymentService payments) {
+        this.payments = payments;
+        this.disputes = disputes;
         this.submissions = submissions;
         this.fileService = fileService;
         this.deals = deals;
@@ -122,8 +130,8 @@ public class DealService {
     @Transactional(readOnly = true)
     public List<SubmissionResponse> submissions(CurrentUser viewer, UUID dealId) {
         var deal = deals.findById(dealId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (!isParticipant(viewer, deal)) {
-            throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Сделка доступна только её участникам и администратору.");
+        if (!isParticipant(viewer, deal) || viewer.role() == UserRole.ADMIN && disputes.findByDealId(dealId).isEmpty()) {
+            throw new DealRejected(HttpStatus.FORBIDDEN, "FORBIDDEN", "Результат доступен сторонам сделки и администратору при споре.");
         }
         var list = submissions.findByDealIdOrderBySubmittedAtDescIdDesc(dealId);
         var files = fileService.deliverables(list.stream().map(DealSubmission::getId).toList());
@@ -169,13 +177,20 @@ public class DealService {
                 .collect(Collectors.toMap(MarketOrder::getId, Function.identity()));
         var customers = profiles.customerSummaries(list.stream().map(Deal::getCustomerId).distinct().toList());
         var executors = profiles.executorSummaries(list.stream().map(Deal::getExecutorId).distinct().toList());
+        var byDeal = disputes.findByDealIdIn(list.stream().map(Deal::getId).toList()).stream()
+                .collect(Collectors.toMap(Dispute::getDealId, Function.identity()));
+        var attempts = payments.forDeals(byDeal.values().stream().filter(d -> !d.isOpen()).map(Dispute::getDealId).toList());
+        var evidence = fileService.evidence(byDeal.values().stream().map(Dispute::getId).toList());
         return list.stream().map(deal -> {
+            var dispute = byDeal.get(deal.getId());
             var order = byOrder.get(deal.getOrderId());
             var customer = customers.get(deal.getCustomerId());
             var executor = executors.get(deal.getExecutorId());
             return deal.response(order.getTitle(), order.isNdaRequired(),
                     new DealParty(deal.getCustomerId(), customer == null ? null : customer.fullName()),
-                    new DealParty(deal.getExecutorId(), executor == null ? null : executor.displayName()));
+                    new DealParty(deal.getExecutorId(), executor == null ? null : executor.displayName()),
+                    dispute == null ? null : dispute.response(evidence.getOrDefault(dispute.getId(), List.of()),
+                            deal, attempts.getOrDefault(deal.getId(), List.of())));
         }).toList();
     }
 }

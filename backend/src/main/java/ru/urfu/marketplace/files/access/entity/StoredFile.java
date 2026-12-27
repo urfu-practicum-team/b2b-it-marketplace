@@ -15,6 +15,7 @@ public class StoredFile {
     private UUID ownerId;
     private UUID portfolioItemId;
     private UUID submissionId;
+    private UUID disputeId;
     private String storageKey;
     private String originalName;
     private String contentType;
@@ -48,7 +49,8 @@ public class StoredFile {
     public UUID portfolioItemId() { return portfolioItemId; }
     public UUID submissionId() { return submissionId; }
     public boolean isPortfolio() { return "PORTFOLIO".equals(purpose); }
-    public boolean isDeliverable() { return "DELIVERABLE".equals(purpose); }
+    public UUID disputeId() { return disputeId; }
+    public void attachToDispute(UUID id) { disputeId = id; }
     public String storageKey() { return storageKey; }
     public void attach(UUID itemId) { portfolioItemId = itemId; }
     public void attachToSubmission(UUID id) { submissionId = id; }

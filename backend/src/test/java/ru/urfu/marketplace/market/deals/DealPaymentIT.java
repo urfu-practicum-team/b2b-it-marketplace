@@ -20,7 +20,11 @@ import ru.urfu.marketplace.payments.provider.service.FakePaymentProvider;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -253,6 +257,231 @@ class DealPaymentIT {
         assertThat(count(dealId, "REFUND")).isEqualTo(2);
     }
 
+    @Test
+    void disputeIsPrivateAndBlocksAcceptanceAndPayout() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        String other = account("CUSTOMER");
+        UUID dealId = fundedDeal(customer, executor);
+        submitResult(dealId, executor);
+        String dealPath = "/api/v1/deals/" + dealId;
+        String path = dealPath + "/disputes";
+        UUID fileId = upload(customer, "DISPUTE");
+        var input = Map.<String, Object>of("reason", "  Есть замечания  ", "fileIds", List.of(fileId));
+        postJson(path, customer, Map.of("reason", "  ")).andExpect(status().isBadRequest());
+        postJson(path, other, input).andExpect(status().isForbidden());
+        postJson(path, executor, input).andExpect(status().isForbidden());
+        postJson(path, executor, Map.of("reason", "Спор", "fileIds", List.of(upload(executor))))
+                .andExpect(status().isForbidden());
+        var dispute = body(postJson(path, customer, input).andExpect(status().isCreated()));
+        assertThat(Duration.between(Instant.parse(dispute.get("openedAt").asText()),
+                Instant.parse(dispute.get("slaDueAt").asText()))).isEqualTo(Duration.ofHours(72));
+        postJson(path, executor, Map.of("reason", "Повтор")).andExpect(status().isConflict());
+        for (String user : List.of(customer, executor)) {
+            mvc.perform(get(dealPath).header("Authorization", user)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("DISPUTED"))
+                    .andExpect(jsonPath("$.dispute.reason").value("Есть замечания"))
+                    .andExpect(jsonPath("$.dispute.files[0].id").value(fileId.toString()));
+            mvc.perform(get("/api/v1/files/" + fileId).header("Authorization", user)).andExpect(status().isOk());
+            payout(dealId, user).andExpect(status().isConflict());
+        }
+        mvc.perform(get("/api/v1/files/" + fileId).header("Authorization", other)).andExpect(status().isForbidden());
+        accept(dealId, customer).andExpect(status().isConflict());
+        wallet(dealId, executor, WALLET).andExpect(status().isOk());
+        assertThat(count(dealId, "PAYOUT")).isZero();
+    }
+
+    @Test
+    void disputeAndAcceptanceWithWalletAreMutuallyExclusive() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = fundedDeal(customer, executor);
+        submitResult(dealId, executor);
+        wallet(dealId, executor, WALLET).andExpect(status().isOk());
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var acceptance = pool.submit(() -> {
+                start.await();
+                return accept(dealId, customer).andReturn().getResponse().getStatus();
+            });
+            var dispute = pool.submit(() -> {
+                start.await();
+                return postJson("/api/v1/deals/" + dealId + "/disputes", executor, Map.of("reason", "Спор"))
+                        .andReturn().getResponse().getStatus();
+            });
+            if (dispute.get() == 201) {
+                assertThat(acceptance.get()).isEqualTo(409);
+                assertThat(dealStatus(dealId)).isEqualTo("DISPUTED");
+                assertThat(count(dealId, "PAYOUT")).isZero();
+            } else {
+                assertThat(dispute.get()).isEqualTo(409);
+                assertThat(acceptance.get()).isEqualTo(200);
+                assertThat(dealStatus(dealId)).isEqualTo("COMPLETED");
+                assertThat(count(dealId, "PAYOUT")).isOne();
+            }
+        }
+    }
+
+    @Test
+    void disputeAfterAcceptanceStopsAutomaticPayoutWhenWalletArrives() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = fundedDeal(customer, executor);
+        submitResult(dealId, executor);
+        accept(dealId, customer).andExpect(status().isOk());
+        postJson("/api/v1/deals/" + dealId + "/disputes", executor, Map.of("reason", "Спор"))
+                .andExpect(status().isCreated());
+        wallet(dealId, executor, WALLET).andExpect(status().isOk());
+        payout(dealId, executor).andExpect(status().isConflict());
+        assertThat(count(dealId, "PAYOUT")).isZero();
+    }
+
+    @Test
+    void lostPayoutResponseIsRetriedWithSameKey() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = fundedDeal(customer, executor);
+        submitResult(dealId, executor);
+        wallet(dealId, executor, WALLET).andExpect(status().isOk());
+        provider.loseNextResponse();
+        accept(dealId, customer).andExpect(status().isOk());
+        payout(dealId, executor).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertThat(count(dealId, "PAYOUT")).isOne();
+    }
+
+    @Test
+    void canceledPayoutAllowsDisputeAfterFailedStatusCheck() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = fundedDeal(customer, executor);
+        submitResult(dealId, executor);
+        wallet(dealId, executor, WALLET).andExpect(status().isOk());
+        provider.delayNext("PAYOUT");
+        accept(dealId, customer).andExpect(status().isOk());
+        var payoutId = providerId(dealId, "PAYOUT", "PENDING");
+        provider.failNextRequest();
+        payout(dealId, executor).andExpect(status().isOk());
+
+        provider.settle(payoutId, "CANCELED");
+        webhook("payout.canceled", payoutId).andExpect(status().isOk());
+        var path = "/api/v1/deals/" + dealId + "/disputes";
+        postJson(path, customer, Map.of("reason", "Спор")).andExpect(status().isCreated());
+        wallet(dealId, executor, "4100116075156747").andExpect(status().isOk());
+        assertThat(count(dealId, "PAYOUT")).isOne();
+    }
+
+    @Test
+    void pendingPayoutBlocksDisputeAndReconciliationSurvivesConflict() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        UUID dealId = fundedDeal(customer, executor);
+        submitResult(dealId, executor);
+        wallet(dealId, executor, WALLET).andExpect(status().isOk());
+        provider.delayNext("PAYOUT");
+        accept(dealId, customer).andExpect(status().isOk());
+        var path = "/api/v1/deals/" + dealId + "/disputes";
+        postJson(path, customer, Map.of("reason", "Спор")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYOUT_IN_PROGRESS"));
+        provider.settle(providerId(dealId, "PAYOUT", "PENDING"), "SUCCEEDED");
+        postJson(path, customer, Map.of("reason", "Спор")).andExpect(status().isConflict());
+        assertThat(dealStatus(dealId)).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void adminReviewsEvidenceAndAwardsPayoutWithoutCustomerAcceptance() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        String admin = admin();
+        UUID dealId = fundedDeal(customer, executor);
+        var path = "/api/v1/deals/" + dealId;
+        submitResult(dealId, executor);
+        var result = db.queryForObject("select f.id from files f join deal_submissions s on s.id = f.submission_id "
+                + "where s.deal_id = ?", UUID.class, dealId);
+        mvc.perform(get("/api/v1/files/" + result).header("Authorization", admin)).andExpect(status().isForbidden());
+
+        mvc.perform(get(path + "/submissions").header("Authorization", admin)).andExpect(status().isForbidden());
+        var evidence = upload(executor, "DISPUTE");
+        var id = id(postJson(path + "/disputes", executor, Map.of("reason", "Всё выполнено", "fileIds", List.of(evidence))));
+        mvc.perform(get(path + "/submissions").header("Authorization", admin)).andExpect(status().isOk());
+        for (var file : List.of(result, evidence)) {
+            mvc.perform(get("/api/v1/files/" + file).header("Authorization", admin)).andExpect(status().isOk());
+        }
+        var queue = "/api/v1/admin/disputes";
+        mvc.perform(get(queue).header("Authorization", customer)).andExpect(status().isForbidden());
+        mvc.perform(get(queue).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == '" + id + "')].slaDueAt").isNotEmpty());
+        String resolve = queue + "/" + id + "/resolve";
+        var award = Map.<String, Object>of("resolution", "RELEASE_TO_EXECUTOR", "comment", "Критерии выполнены");
+        postJson(resolve, customer, award).andExpect(status().isForbidden());
+        postJson(resolve, admin, Map.of("resolution", "SPLIT", "comment", "Пополам")).andExpect(status().isBadRequest());
+        postJson(resolve, admin, Map.of("resolution", "REFUND_TO_CUSTOMER", "comment", " ")).andExpect(status().isBadRequest());
+        postJson(resolve, admin, award).andExpect(status().isOk())
+                .andExpect(jsonPath("$.executionStatus").value("AWAITING_ACCOUNT"))
+                .andExpect(jsonPath("$.resolvedBy").isNotEmpty()).andExpect(jsonPath("$.resolvedAt").isNotEmpty());
+        postJson(resolve, admin, award).andExpect(status().isConflict());
+        assertThat(count(dealId, "PAYOUT")).isZero();
+        provider.delayNext("PAYOUT");
+        wallet(dealId, executor, WALLET).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispute.executionStatus").value("PENDING"));
+        assertThat(dealStatus(dealId)).isEqualTo("DISPUTED");
+        var payoutId = providerId(dealId, "PAYOUT", "PENDING");
+        provider.settle(payoutId, "SUCCEEDED");
+        webhook("payout.succeeded", payoutId).andExpect(status().isOk());
+        webhook("payout.succeeded", payoutId).andExpect(status().isOk());
+        for (var participant : List.of(customer, executor)) {
+            mvc.perform(get(path).header("Authorization", participant)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("COMPLETED"))
+                    .andExpect(jsonPath("$.dispute.resolution").value("RELEASE_TO_EXECUTOR"))
+                    .andExpect(jsonPath("$.dispute.resolutionComment").value("Критерии выполнены"))
+                    .andExpect(jsonPath("$.dispute.executionStatus").value("SUCCEEDED"));
+        }
+        assertThat(orderStatus(dealId)).isEqualTo("COMPLETED");
+        assertThat(count(dealId, "PAYOUT")).isOne();
+        assertThat(count(dealId, "REFUND")).isZero();
+    }
+
+    @Test
+    void refundDecisionSurvivesProviderErrorsAndAllowsOnlyAuthorizedRetry() throws Exception {
+        String customer = account("CUSTOMER");
+        String executor = executor("Анна");
+        String admin = admin();
+        UUID dealId = fundedDeal(customer, executor);
+        UUID id = id(postJson("/api/v1/deals/" + dealId + "/disputes", customer, Map.of("reason", "Нет результата")));
+        String dispute = "/api/v1/admin/disputes/" + id;
+        var refund = Map.<String, Object>of("resolution", "REFUND_TO_CUSTOMER", "comment", "Сроки нарушены");
+        provider.failNextRequest();
+        var decision = body(postJson(dispute + "/resolve", admin, refund).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.executionStatus").value("FAILED"))
+                .andExpect(jsonPath("$.executionError").isNotEmpty()));
+        assertThat(dealStatus(dealId)).isEqualTo("DISPUTED");
+        mvc.perform(get("/api/v1/admin/disputes?status=RESOLVED").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == '" + id + "' && @.executionStatus == 'FAILED')]").isNotEmpty());
+        postJson(dispute + "/resolve", admin, Map.of("resolution", "RELEASE_TO_EXECUTOR", "comment", "Передумал"))
+                .andExpect(status().isConflict());
+        payout(dealId, executor).andExpect(status().isConflict());
+        postJson(dispute + "/retry", customer, Map.of()).andExpect(status().isForbidden());
+        provider.declineNext("REFUND");
+        postJson(dispute + "/retry", admin, Map.of()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.executionStatus").value("FAILED"))
+                .andExpect(jsonPath("$.resolvedAt").value(decision.get("resolvedAt").asText()));
+        postJson(dispute + "/retry", admin, Map.of()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.executionStatus").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.executionError").isEmpty());
+        postJson(dispute + "/retry", admin, Map.of()).andExpect(status().isConflict());
+        var refundId = providerId(dealId, "REFUND", "SUCCEEDED");
+        webhook("refund.succeeded", refundId).andExpect(status().isOk());
+        webhook("refund.succeeded", refundId).andExpect(status().isOk());
+        assertThat(dealStatus(dealId)).isEqualTo("CANCELLED");
+        assertThat(orderStatus(dealId)).isEqualTo("CANCELLED");
+        assertThat(count(dealId, "REFUND")).isEqualTo(2);
+        assertThat(count(dealId, "PAYOUT")).isZero();
+        assertThat(db.queryForObject("select amount from payments where provider_payment_id = ?", BigDecimal.class, refundId))
+                .isEqualByComparingTo("100.00");
+    }
+
     private UUID fundedDeal(String customer, String executor) throws Exception {
         UUID dealId = deal(customer, executor);
         deposit(dealId, customer).andExpect(status().isOk());
@@ -340,8 +569,12 @@ class DealPaymentIT {
     }
 
     private UUID upload(String bearer) throws Exception {
+        return upload(bearer, "DELIVERABLE");
+    }
+
+    private UUID upload(String bearer, String purpose) throws Exception {
         var file = new MockMultipartFile("file", "result.txt", "text/plain", "готово".getBytes(StandardCharsets.UTF_8));
-        var response = mvc.perform(multipart("/api/v1/files").file(file).param("purpose", "DELIVERABLE")
+        var response = mvc.perform(multipart("/api/v1/files").file(file).param("purpose", purpose)
                 .header("Authorization", bearer)).andExpect(status().isCreated()).andReturn().getResponse();
         return UUID.fromString(json.readTree(response.getContentAsByteArray()).get("id").asText());
     }
@@ -372,9 +605,23 @@ class DealPaymentIT {
         return bearer;
     }
 
+    private String admin() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        register(email, "CUSTOMER");
+        db.update("update users set role = 'ADMIN' where email = ?", email);
+        var login = new HashMap<String, Object>(Map.of("email", email, "password", "password123"));
+        var response = mvc.perform(authPost(mvc, "login").contentType(APPLICATION_JSON)
+                .content(json.writeValueAsBytes(login))).andExpect(status().isOk()).andReturn().getResponse();
+        return "Bearer " + json.readTree(response.getContentAsByteArray()).at("/tokens/accessToken").asText();
+    }
+
     private String account(String role) throws Exception {
+        return register(UUID.randomUUID() + "@example.test", role);
+    }
+
+    private String register(String email, String role) throws Exception {
         var request = new HashMap<String, Object>();
-        request.put("email", UUID.randomUUID() + "@example.test");
+        request.put("email", email);
         request.put("password", "password123");
         request.put("fullName", "First Name");
         request.put("role", role);

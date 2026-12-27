@@ -58,14 +58,14 @@ stateDiagram-v2
     ACCEPTED --> COMPLETED: выплата исполнителю прошла
     IN_PROGRESS --> DISPUTED: открыт спор
     IN_REVIEW --> DISPUTED: открыт спор
-    DISPUTED --> COMPLETED: в пользу исполнителя или раздел
-    DISPUTED --> REFUNDED: возврат заказчику
+    ACCEPTED --> DISPUTED: открыт спор до отправки выплаты
+    DISPUTED --> COMPLETED: подтверждена выплата
+    DISPUTED --> CANCELLED: возврат заказчику
     COMPLETED --> [*]
-    REFUNDED --> [*]
     CANCELLED --> [*]
 ```
 
-Заказ проходит статусы `PUBLISHED → IN_PROGRESS → COMPLETED`. Также возможны `CANCELLED` и `BLOCKED`. Статусы отклика — `PENDING → ACCEPTED | REJECTED | WITHDRAWN`, спора — `OPEN → IN_REVIEW → RESOLVED`, заявки на верификацию — `PENDING → APPROVED | REJECTED`.
+Заказ проходит статусы `PUBLISHED → IN_PROGRESS → COMPLETED`. Также возможны `CANCELLED` и `BLOCKED`. Статусы отклика — `PENDING → ACCEPTED | REJECTED | WITHDRAWN`, спора — `OPEN → RESOLVED`, заявки на верификацию — `PENDING → APPROVED | REJECTED`.
 
 ## 3. Сквозные сценарии
 
@@ -138,15 +138,14 @@ sequenceDiagram
     participant API as Платформа (API)
     actor A as Админ
 
-    U->>API: POST /deals/{id}/disputes (reason)
-    API-->>U: Dispute OPEN, slaDueAt = +3 рабочих дня, сделка DISPUTED
-    U->>API: сообщения и файлы в чат заказа (chatThreadId)
-    A->>API: POST /admin/disputes/{id}/take
+    U->>API: POST /deals/{id}/disputes (reason, fileIds)
+    API-->>U: Dispute OPEN, slaDueAt = +72 часа, сделка DISPUTED
+    A->>API: GET /admin/disputes
     A->>API: POST /admin/disputes/{id}/resolve
-    API-->>U: решение, сделка COMPLETED или REFUNDED
+    API-->>U: решение, после подтверждения операции сделка COMPLETED или CANCELLED
 ```
 
-Варианты решения: `RELEASE_TO_EXECUTOR` (выплата исполнителю), `REFUND_TO_CUSTOMER` (возврат), `SPLIT` (раздел; `executorAmount + customerAmount` должны равняться сумме сделки, комиссия берётся только с части исполнителя).
+Варианты решения: `RELEASE_TO_EXECUTOR` (выплата исполнителю), `REFUND_TO_CUSTOMER` (возврат).
 
 ## 4. Примеры запросов
 
@@ -235,7 +234,7 @@ sequenceDiagram
 `POST /admin/disputes/{id}/resolve`
 
 ```json
-{ "resolution": "SPLIT", "executorAmount": 60000.00, "customerAmount": 40000.00, "comment": "Выполнено частично." }
+{ "resolution": "REFUND_TO_CUSTOMER", "comment": "Результат не соответствует заданию." }
 ```
 
 ## 5. Все эндпоинты
@@ -409,6 +408,7 @@ sequenceDiagram
 | `GET` | `/admin/disputes` | ADMIN | Очередь споров |
 | `POST` | `/admin/disputes/{disputeId}/take` | ADMIN | Взять спор в работу |
 | `POST` | `/admin/disputes/{disputeId}/resolve` | ADMIN | Вынести решение по спору |
+| `POST` | `/admin/disputes/{disputeId}/retry` | ADMIN | Повторить исполнение сохранённого решения по спору |
 
 ### V4 · Доверие (веха до 27.12) — 9 эндпоинтов
 

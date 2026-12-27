@@ -19,6 +19,8 @@ public interface StoredFileRepository extends JpaRepository<StoredFile, UUID> {
     @Query("select f from StoredFile f where f.id in :ids order by f.id")
     List<StoredFile> lockByIds(Collection<UUID> ids);
 
+    List<StoredFile> findByDisputeIdInOrderByCreatedAtAscIdAsc(Collection<UUID> disputeIds);
+
     List<StoredFile> findBySubmissionIdInAndPurposeOrderByCreatedAtAscIdAsc(Collection<UUID> submissionIds, String purpose);
 
     List<StoredFile> findByPortfolioItemIdInAndPurposeOrderByCreatedAtAscIdAsc(Collection<UUID> itemIds, String purpose);

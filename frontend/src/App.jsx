@@ -12,6 +12,7 @@ import MyOrders from './MyOrders.jsx'
 import MyProposals from './MyProposals.jsx'
 import DealList from './DealList.jsx'
 import DealPage from './DealPage.jsx'
+import DisputeQueue from './DisputeQueue.jsx'
 import CommissionSettings from './CommissionSettings.jsx'
 import Verification from './Verification.jsx'
 
@@ -47,14 +48,16 @@ export default function App() {
   const showPublication = publicationPath && session?.user.role === 'CUSTOMER'
   const dealsPath = /^\/deals\/?$/.test(path)
   const dealId = /^\/deals\/([^/]+)\/?$/.exec(path)?.[1]
-  const showDeals = (dealsPath || Boolean(dealId)) && hasProfile(session?.user)
+  const disputesPath = /^\/admin\/disputes\/?$/.test(path)
+  const showDisputes = disputesPath && session?.user.role === 'ADMIN'
+  const showDeals = ((dealsPath || Boolean(dealId)) && hasProfile(session?.user)) || (dealId && session?.user.role === 'ADMIN')
   const commissionPath = /^\/admin\/commission\/?$/.test(path)
   const showCommission = commissionPath && session?.user.role === 'ADMIN'
   const verificationPath = /^\/verification\/?$/.test(path)
   const moderation = /^\/admin\/verification-requests(?:\/([^/]+))?\/?$/.exec(path)
   const showVerification = (verificationPath && session?.user.role === 'EXECUTOR') || (moderation && session?.user.role === 'ADMIN')
   const protectedPath = executorOrdersPath || ownProfile || Boolean(executorId) || catalogPath || publicationPath
-    || dealsPath || Boolean(dealId) || commissionPath || verificationPath || Boolean(moderation)
+    || dealsPath || Boolean(dealId) || disputesPath || commissionPath || verificationPath || Boolean(moderation)
   const redirectToProfile = hasProfile(session?.user) && !(showFeed || ownProfile || executorId || showCatalog || showPublication || showDeals || showVerification) && !expired
 
   useEffect(() => {
@@ -143,7 +146,7 @@ export default function App() {
     setRefreshError(false)
     const keepPath = executorId || ((catalogPath || publicationPath || detailId) && updated.user.role === 'CUSTOMER')
       || (executorOrdersPath && updated.user.role === 'EXECUTOR') || ((dealsPath || dealId) && hasProfile(updated.user))
-      || ((commissionPath || moderation) && updated.user.role === 'ADMIN')
+      || ((commissionPath || moderation || disputesPath || dealId) && updated.user.role === 'ADMIN')
       || (verificationPath && updated.user.role === 'EXECUTOR')
     const destination = keepPath ? path : hasProfile(updated.user) ? '/profile' : '/'
     if (destination !== path) {
@@ -204,6 +207,8 @@ export default function App() {
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showCatalog ? <ExecutorCatalog token={expired ? null : session.tokens.accessToken}
           refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
+          : showDisputes ? <DisputeQueue key={session.user.id} token={expired ? null : session.tokens.accessToken}
+            refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />
           : showDeals ? (dealId
             ? <DealPage key={session.user.id + path} dealId={dealId} role={session.user.role} token={expired ? null : session.tokens.accessToken}
               refreshError={refreshError} retryRefresh={() => setRefreshError(false)} notice={logoutError} />

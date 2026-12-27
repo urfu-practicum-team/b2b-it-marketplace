@@ -28,7 +28,7 @@ public class FileController {
 
     @PostMapping(consumes = "multipart/form-data")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('EXECUTOR')")
+    @PreAuthorize("hasRole('EXECUTOR') or (hasRole('CUSTOMER') and #purpose == 'DISPUTE')")
     public FileMeta upload(@AuthenticationPrincipal CurrentUser user, @RequestParam MultipartFile file,
                            @RequestParam String purpose) throws IOException {
         return files.upload(user.id(), file, purpose);

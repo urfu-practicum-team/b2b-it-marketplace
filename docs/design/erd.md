@@ -8,7 +8,7 @@
 
 | Файл | Что внутри |
 |---|---|
-| `erd.png` / `erd.svg` | ERD: 22 таблицы, 38 внешних ключей; цвет = миграция. Построена из реальной БД |
+| `erd.png` / `erd.svg` | ERD: 23 таблицы, 40 внешних ключей; цвет = миграция. Построена из реальной БД |
 | `erd.md` | Этот документ + Mermaid-версия ERD |
 | `db/migration/V1…V4` | Flyway-миграции PostgreSQL 14+ (применены на PostgreSQL 16) |
 | `nda_template.txt` | Текст NDA-шаблона (в ресурсы приложения, не в БД) |
@@ -73,7 +73,9 @@ Flyway применяет миграции в порядке `V1` → `V1.1` →
 |---|---|
 | `payments` | Платежи эскроу: депозит, выплата, возврат |
 | `payment_webhook_events` | Журнал webhook-событий ЮKassa/Тинькофф |
-| `disputes` | Споры по сделкам (SLA ≤ 3 рабочих дня) |
+| `disputes` | Споры по сделкам (SLA ≤ 72 часа) |
+
+В приложении таблицу `disputes` и связь `files.dispute_id` создаёт миграция V7. Материалы спора имеют назначение `DISPUTE`. Статус спора меняется с `OPEN` на `RESOLVED` при решении администратора. Возможны полная выплата исполнителю или полный возврат заказчику. Состояние исполнения определяется по кошельку сделки и последней операции выбранного типа в `payments` с момента решения. Если запись об операции отсутствует, подтвердить её отправку по локальным данным нельзя.
 
 **V4__trust.sql** — Доверие: верификация, отзывы
 
@@ -86,7 +88,7 @@ Flyway применяет миграции в порядке `V1` → `V1.1` →
 
 1. **Сделка — центральная сущность.** Сумма, ставка и выплата фиксируются при создании; `commission_amount` и `executor_payout` вычисляются самой БД (`GENERATED … STORED`), поэтому разойтись не могут. Смена ставки в `platform_settings` на существующие сделки не влияет.
 2. **Эскроу = платежи + статусы сделки.** `payments` (`DEPOSIT`, `PAYOUT`, `REFUND`) хранит операции у провайдера, `idempotency_key` защищает от двойных списаний, `payment_webhook_events` с уникальностью `(provider, event_id)` — от повторной обработки уведомлений.
-3. **Правила защищены в БД:** комиссия 10–15 % (`CHECK`), одна живая сделка на заказ, один открытый спор на сделку, одна заявка на верификацию в `PENDING`, один активный отклик исполнителя на заказ, один отзыв стороны на сделку.
+3. **Правила защищены в БД:** комиссия 10–15 % (`CHECK`), одна живая сделка на заказ, не более одного спора на сделку, одна заявка на верификацию в `PENDING`, один активный отклик исполнителя на заказ, один отзыв стороны на сделку.
 4. **Без реальных ПДн:** номер паспорта не хранится, только тестовый скан в `files`.
 5. **Статусы — `VARCHAR + CHECK`, идентификаторы — UUID.**
 
@@ -97,7 +99,7 @@ Flyway применяет миграции в порядке `V1` → `V1.1` →
 | Критерий | Таблицы | Эндпоинты | Миграция |
 |---|---|---|---|
 | **1.** Верификация (паспорт, ИНН, портфолио) ≤ 5 мин | `verification_requests`, `executor_profiles.verification_status`, `portfolio_items` | `POST /verification-requests`, `/admin/verification-requests/**`, `avgProcessingSeconds` в `GET /admin/stats` | V4 |
-| **2.** Эскроу до приёмки; спор ≤ 3 раб. дней | `deals`, `payments`, `payment_webhook_events`, `deal_submissions`, `disputes.sla_due_at` | `POST /deals/{id}/fund`, `/submissions`, `/accept`, `/request-revision`, `/disputes`, `POST /webhooks/*`, `POST /admin/disputes/{id}/resolve` | V2 + V3 |
+| **2.** Эскроу до приёмки; спор ≤ 72 часа | `deals`, `payments`, `payment_webhook_events`, `deal_submissions`, `disputes.sla_due_at` | `POST /deals/{id}/fund`, `/submissions`, `/accept`, `/request-revision`, `/disputes`, `POST /webhooks/*`, `POST /admin/disputes/{id}/resolve` | V2 + V3 |
 | **3.** Комиссия настраивается 10–15 % | `platform_settings`, `deals.commission_*` | `GET /commission/current`, `PUT /admin/commission` | V1 + V2 |
 | **4.** Пилот: ≥ 20 сделок, 50+ исполнителей, 10+ заказчиков | `deals`, профили | `GET /admin/stats` | V4 |
 | NDA-шаблоны | `nda_agreements` + `nda_template.txt` | `/deals/{id}/nda`, `/deals/{id}/nda/preview`, `/deals/{id}/nda/decision` | V2 |
@@ -198,6 +200,7 @@ erDiagram
         varchar purpose
         timestamptz created_at
         uuid submission_id FK
+        uuid dispute_id FK
     }
     orders {
         uuid id PK
@@ -329,13 +332,11 @@ erDiagram
     }
     disputes {
         uuid id PK
-        uuid deal_id FK
+        uuid deal_id FK,UK
         uuid opened_by FK
         text reason
         varchar status
         varchar resolution
-        numeric executor_amount
-        numeric customer_amount
         text resolution_comment
         uuid resolved_by FK
         timestamptz opened_at
@@ -393,7 +394,8 @@ erDiagram
     files |o--o{ chat_messages : "file_id"
     users ||--o{ notifications : "user_id"
     deals ||--o{ payments : "deal_id"
-    deals ||--o{ disputes : "deal_id"
+    deals ||--o| disputes : "deal_id"
+    disputes |o--o{ files : "dispute_id"
     users ||--o{ disputes : "opened_by"
     users |o--o{ disputes : "resolved_by"
     executor_profiles ||--o{ verification_requests : "executor_id"

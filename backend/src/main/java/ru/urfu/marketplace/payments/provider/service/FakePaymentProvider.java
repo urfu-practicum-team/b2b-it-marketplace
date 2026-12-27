@@ -21,6 +21,7 @@ public class FakePaymentProvider implements PaymentProvider {
     private final Map<String, ProviderOperation> operations = new ConcurrentHashMap<>();
     private final Map<String, ProviderOperation> byKey = new ConcurrentHashMap<>();
     private final Set<String> held = ConcurrentHashMap.newKeySet();
+    private final Set<String> delayed = ConcurrentHashMap.newKeySet();
     private final Set<String> declined = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean unavailable = new AtomicBoolean();
     private final AtomicBoolean responseLost = new AtomicBoolean();
@@ -56,6 +57,7 @@ public class FakePaymentProvider implements PaymentProvider {
 
     @Override
     public ProviderOperation fetch(String type, String providerPaymentId) {
+        reachable();
         var operation = operations.get(providerPaymentId);
         if (operation == null) {
             throw new PaymentProviderFailure("Операция не найдена у провайдера.", null);
@@ -75,6 +77,10 @@ public class FakePaymentProvider implements PaymentProvider {
         held.remove(providerPaymentId);
         return store(new ProviderOperation(providerPaymentId, current.providerDealId(), status, current.confirmationUrl(),
                 "CANCELED".equals(status) ? "general_decline" : null));
+    }
+
+    public void delayNext(String type) {
+        delayed.add(type);
     }
 
     public void declineNext(String type) {
@@ -111,6 +117,9 @@ public class FakePaymentProvider implements PaymentProvider {
     }
 
     private ProviderOperation immediate(String prefix, String providerDealId, String type) {
+        if (delayed.remove(type)) {
+            return store(new ProviderOperation(prefix + UUID.randomUUID(), providerDealId, "PENDING", null, null));
+        }
         var failed = declined.remove(type);
         return store(new ProviderOperation(prefix + UUID.randomUUID(), providerDealId,
                 failed ? "CANCELED" : "SUCCEEDED", null, failed ? "general_decline" : null));

@@ -19,7 +19,9 @@ import ru.urfu.marketplace.payments.provider.service.PaymentProviderFailure;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 import static ru.urfu.marketplace.payments.provider.service.PaymentProvider.DEPOSIT;
@@ -45,6 +47,15 @@ public class PaymentService {
     @Transactional(readOnly = true)
     public List<PaymentView> forDeal(UUID dealId) {
         return payments.findByDealIdOrderByCreatedAtDescIdDesc(dealId).stream().map(Payment::view).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, List<PaymentView>> forDeals(List<UUID> dealIds) {
+        if (dealIds.isEmpty()) {
+            return Map.of();
+        }
+        return payments.findByDealIdInOrderByCreatedAtDescIdDesc(dealIds).stream()
+                .collect(Collectors.groupingBy(Payment::getDealId, Collectors.mapping(Payment::view, Collectors.toList())));
     }
 
     @Transactional(readOnly = true)
