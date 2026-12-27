@@ -1,3 +1,4 @@
+import HomePage from './HomePage.jsx'
 import OrderFeed from './OrderFeed.jsx'
 import OrderDetails from './OrderDetails.jsx'
 import { useEffect, useState } from 'react'
@@ -245,43 +246,5 @@ export default function App() {
 
   if (protectedPath || ['/login', '/login/'].includes(path)) { return <Login onLogin={login} /> }
   if (['/register', '/register/'].includes(path)) { return <Registration /> }
-  return <HealthPage />
-}
-
-function HealthPage() {
-  const [message, setMessage] = useState('Проверяем состояние сервера…')
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    async function checkHealth() {
-      try {
-        const response = await fetch('/api/v1/health', { signal: controller.signal })
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const { status } = await response.json()
-        setMessage(status === 'UP' ? 'Сервер работает (UP)' : 'Сервер сообщил о сбое')
-      } catch {
-        if (!controller.signal.aborted) {
-          setMessage('Не удалось проверить состояние сервера. Обновите страницу, чтобы повторить запрос.')
-        }
-      }
-    }
-
-    checkHealth()
-    return () => controller.abort()
-  }, [])
-
-  return (
-    <main className="health-page">
-      <h1>IT Подряд</h1>
-      <p role="status">{message}</p>
-      <nav className="health-links" aria-label="Аккаунт">
-        <a href="/login">Войти</a>
-        <a href="/register">Зарегистрироваться</a>
-      </nav>
-    </main>
-  )
+  return <HomePage />
 }
